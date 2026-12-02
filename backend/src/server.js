@@ -11,6 +11,14 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { auth, JWT_SECRET, recordAudit, accessibleProject } from './middleware/auth.js';
+import { STAFF_ROLES } from './utils/roles.js';
+import crmRoutes from './routes/crmRoutes.js';
+import workOrderRoutes from './routes/workOrderRoutes.js';
+import partnerRoutes from './routes/partnerRoutes.js';
+import labourRoutes from './routes/labourRoutes.js';
+import executionRoutes from './routes/executionRoutes.js';
+import inventoryRoutes from './routes/inventoryRoutes.js';
+import financeReportRoutes from './routes/financeReportRoutes.js';
 import { generateProjectEstimation } from './services/estimationEngine.js';
 import { seedIfEmpty } from '../prisma/seed.js';
 
@@ -39,8 +47,6 @@ const safeUser = (u) => ({
   company: u.company,
   status: u.status
 });
-
-const STAFF_ROLES = ['SUPER_ADMIN', 'ADMIN', 'DESIGNER', 'ESTIMATOR', 'PROJECT_MANAGER', 'PROCUREMENT', 'FINANCE'];
 
 // ── HEALTH & PUBLIC WEBSITE ENDPOINTS ──────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'aura-interiors-api', timestamp: new Date().toISOString() }));
@@ -330,7 +336,7 @@ app.patch('/api/leads/:id', auth(STAFF_ROLES), async (req, res) => {
   res.json(lead);
 });
 
-app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER']), async (req, res) => {
+app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'SALES_EXECUTIVE']), async (req, res) => {
   const lead = await prisma.lead.findUnique({ where: { id: req.params.id } });
   if (!lead) return res.status(404).json({ message: 'Lead not found' });
 
@@ -399,7 +405,9 @@ app.get('/api/customers/:id/360', auth(STAFF_ROLES), async (req, res) => {
       projects: {
         include: {
           rooms: true,
+          designs: { orderBy: { version: 'desc' } },
           proposals: { orderBy: { version: 'desc' } },
+          workOrders: { include: { milestones: true }, orderBy: { createdAt: 'desc' } },
           invoices: { orderBy: { createdAt: 'desc' } },
           documents: { orderBy: { createdAt: 'desc' } },
           tasks: true
@@ -413,9 +421,20 @@ app.get('/api/customers/:id/360', auth(STAFF_ROLES), async (req, res) => {
   if (!customer) return res.status(404).json({ message: 'Customer not found' });
 
   const leads = await prisma.lead.findMany({ where: { email: customer.email }, orderBy: { createdAt: 'desc' } });
+  const siteVisits = await prisma.siteVisit.findMany({
+    where: {
+      OR: [
+        { customerId: customer.id },
+        ...(leads.length ? [{ leadId: { in: leads.map((l) => l.id) } }] : []),
+        ...(customer.projects.length ? [{ projectId: { in: customer.projects.map((p) => p.id) } }] : [])
+      ]
+    },
+    include: { assignedTo: { select: { name: true, role: true } }, project: { select: { name: true, projectNumber: true } } },
+    orderBy: { scheduledAt: 'desc' }
+  });
   const staff = await prisma.user.findMany({ where: { role: { in: STAFF_ROLES } }, select: { id: true, name: true, role: true } });
 
-  res.json({ customer, leads, staff });
+  res.json({ customer, leads, siteVisits, staff });
 });
 
 app.patch('/api/customers/:id', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER']), async (req, res) => {
@@ -1346,6 +1365,15 @@ Clearly mark AI cost/quantity estimates as advisory suggestions subject to BOQ e
 
   res.json({ reply, provider: 'aura-interiors-context-engine', model: 'architectural-v3' });
 });
+
+// ── MODULAR ENTERPRISE ERP ROUTERS ─────────────────────────────────────────────
+app.use('/api/crm', crmRoutes);
+app.use('/api', workOrderRoutes);
+app.use('/api/partners', partnerRoutes);
+app.use('/api/labour', labourRoutes);
+app.use('/api/execution', executionRoutes);
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api', financeReportRoutes);
 
 if (fs.existsSync(frontendDistDir)) {
   app.use(express.static(frontendDistDir));

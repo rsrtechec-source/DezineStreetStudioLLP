@@ -50,6 +50,8 @@ export default function CustomersPage({ customers = [], onOpenAddCustomer, onOpe
   if (c360?.customer) {
     const cust = c360.customer;
     const allProposals = (cust.projects || []).flatMap((p) => (p.proposals || []).map((pr) => ({ ...pr, projectName: p.name })));
+    const allWorkOrders = (cust.projects || []).flatMap((p) => (p.workOrders || []).map((wo) => ({ ...wo, projectName: p.name })));
+    const allSiteVisits = c360.siteVisits || [];
     const allInvoices = (cust.projects || []).flatMap((p) => (p.invoices || []).map((inv) => ({ ...inv, projectName: p.name })));
     const allDocs = (cust.projects || []).flatMap((p) => (p.documents || []).map((d) => ({ ...d, projectName: p.name })));
     const totalValue = (cust.projects || []).reduce((s, p) => s + (p.budget || 0), 0);
@@ -83,8 +85,10 @@ export default function CustomersPage({ customers = [], onOpenAddCustomer, onOpe
           {[
             'Overview',
             `Properties (${cust.properties?.length || 0})`,
+            `Site Visits (${allSiteVisits.length})`,
             `Projects (${cust.projects?.length || 0})`,
             `Proposals (${allProposals.length})`,
+            `Work Orders (${allWorkOrders.length})`,
             `Payments (${allInvoices.length})`,
             `Documents (${allDocs.length})`,
             `Tickets (${cust.tickets?.length || 0})`,
@@ -183,7 +187,47 @@ export default function CustomersPage({ customers = [], onOpenAddCustomer, onOpe
               <thead><tr><th>Ref</th><th>Project</th><th>Title</th><th>Version</th><th>Amount</th><th>Status</th></tr></thead>
               <tbody>
                 {allProposals.map((pr) => (
-                  <tr key={pr.id}><td><code>{pr.proposalNumber}</code></td><td>{pr.projectName}</td><td>{pr.title}</td><td>v{pr.version}</td><td className="num"><strong>{formatINR(pr.amount)}</strong></td><td><StatusBadge status={pr.status} /></td></tr>
+                  <tr key={pr.id}><td><code>{pr.quotationNumber || pr.proposalNumber}</code></td><td>{pr.projectName}</td><td>{pr.title}</td><td>v{pr.version}</td><td className="num"><strong>{formatINR(pr.amount)}</strong></td><td><StatusBadge status={pr.status} /></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {c360Tab === 'Site Visits' && (
+          <div className="table-container">
+            <table className="data-table">
+              <thead><tr><th>Visit #</th><th>Scheduled</th><th>Project</th><th>Address</th><th>Conditions / Notes</th><th>Status</th></tr></thead>
+              <tbody>
+                {allSiteVisits.map((sv) => (
+                  <tr key={sv.id}>
+                    <td><code>{sv.visitNumber}</code></td>
+                    <td className="num">{sv.scheduledAt}</td>
+                    <td>{sv.project?.name || 'Pre-Sales Survey'}</td>
+                    <td>{sv.address}</td>
+                    <td>{sv.siteConditions || sv.requirementsSummary || sv.notes || '—'}</td>
+                    <td><StatusBadge status={sv.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {c360Tab === 'Work Orders' && (
+          <div className="table-container">
+            <table className="data-table">
+              <thead><tr><th>Work Order #</th><th>Project</th><th>Title</th><th>Timeline</th><th>Value</th><th>Status</th></tr></thead>
+              <tbody>
+                {allWorkOrders.map((wo) => (
+                  <tr key={wo.id}>
+                    <td><code>{wo.workOrderNumber}</code></td>
+                    <td>{wo.projectName}</td>
+                    <td><strong>{wo.title}</strong></td>
+                    <td className="num">{wo.startDate} → {wo.targetEndDate}</td>
+                    <td className="num"><strong>{formatINR(wo.totalAmount)}</strong></td>
+                    <td><StatusBadge status={wo.status} /></td>
+                  </tr>
                 ))}
               </tbody>
             </table>

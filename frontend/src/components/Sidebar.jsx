@@ -29,7 +29,19 @@ import {
   ChevronRight,
   LogOut,
   Wand2,
-  X
+  X,
+  PhoneCall,
+  MapPin,
+  Briefcase,
+  HardHat,
+  CalendarCheck,
+  Award,
+  ClipboardCheck,
+  ShieldCheck,
+  PackageCheck,
+  ArrowDownUp,
+  DollarSign,
+  TrendingUp
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -59,6 +71,7 @@ export default function Sidebar({
       items: [
         { id: '2D Designer', label: '2D Floor Planner', icon: Compass },
         { id: '3D Visualization', label: '3D Visualization', icon: Box },
+        { id: 'Design Approvals', label: 'Design Approvals', icon: Award },
         { id: 'Materials', label: 'Materials Catalogue', icon: Layers }
       ]
     },
@@ -66,7 +79,8 @@ export default function Sidebar({
       title: 'ESTIMATION & COMMERCIAL',
       items: [
         { id: 'BOQ & BOM', label: 'My BOM & BOQ', icon: Calculator },
-        { id: 'Proposals', label: 'Proposals & Quotes', icon: FileText },
+        { id: 'Proposals', label: 'Quotations & Proposals', icon: FileText },
+        { id: 'Work Orders', label: 'Work Orders', icon: Briefcase },
         { id: 'Payments', label: 'Payments & Invoices', icon: CreditCard }
       ]
     },
@@ -74,6 +88,7 @@ export default function Sidebar({
       title: 'EXECUTION & SUPPORT',
       items: [
         { id: 'Project Tracking', label: 'Project Tracking', icon: CheckSquare },
+        { id: 'Daily Site Reports', label: 'Site Updates', icon: ClipboardCheck },
         { id: 'Documents', label: 'Documents', icon: FolderOpen },
         { id: 'AI Assistant', label: 'AI Design Assistant', icon: Bot },
         { id: 'Support', label: 'Support & Messages', icon: LifeBuoy },
@@ -87,49 +102,87 @@ export default function Sidebar({
       title: 'EXECUTIVE',
       items: [
         { id: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'Analytics', label: 'Reports & Analytics', icon: BarChart3 }
+        { id: 'Analytics', label: 'Analytics', icon: BarChart3 },
+        { id: 'Reports', label: 'Management Reports', icon: TrendingUp }
       ]
     },
     {
-      title: 'CRM & CLIENTS',
+      title: 'CRM & SALES',
       items: [
-        { id: 'Leads', label: 'CRM / Leads', icon: UserPlus },
-        { id: 'Customers', label: 'Customers', icon: Users },
+        { id: 'Leads', label: 'Leads Pipeline', icon: UserPlus },
+        { id: 'Follow-ups', label: 'Follow-Ups', icon: PhoneCall },
+        { id: 'Site Visits', label: 'Site Visits', icon: MapPin },
+        { id: 'Customers', label: 'Customers 360', icon: Users },
         { id: 'Properties', label: 'Properties', icon: Building2 }
       ]
     },
     {
-      title: 'PROJECTS & STUDIO',
+      title: 'DESIGN MANAGEMENT',
       items: [
-        { id: 'Projects', label: 'All Projects', icon: FolderKanban },
-        { id: '2D Designer', label: '2D Design Studio', icon: Compass },
+        { id: '2D Designer', label: '2D Planner', icon: Compass },
         { id: '3D Visualization', label: '3D Visualization', icon: Box },
+        { id: 'Design Approvals', label: 'Design Approvals', icon: Award },
         { id: 'Materials', label: 'Materials Catalogue', icon: Layers }
       ]
     },
     {
-      title: 'ESTIMATION & PROPOSALS',
+      title: 'COMMERCIAL MANAGEMENT',
       items: [
-        { id: 'BOQ & BOM', label: 'BOQ / BOM & Costing', icon: Calculator },
-        { id: 'Proposals', label: 'Proposals & Quotes', icon: FileText }
+        { id: 'BOQ & BOM', label: 'Estimates · BOQ & BOM', icon: Calculator },
+        { id: 'Proposals', label: 'Quotations', icon: FileText },
+        { id: 'Work Orders', label: 'Work Orders', icon: Briefcase }
       ]
     },
     {
-      title: 'OPERATIONS & FINANCE',
+      title: 'PROJECT OPERATIONS',
       items: [
-        { id: 'Project Tracking', label: 'Execution & Tasks', icon: CheckSquare },
-        { id: 'Procurement', label: 'Vendors & POs', icon: ShoppingCart },
-        { id: 'Payments', label: 'Finance & Invoices', icon: Receipt },
-        { id: 'Support', label: 'Client Tickets', icon: MessageSquare }
+        { id: 'Projects', label: 'Projects', icon: FolderKanban },
+        { id: 'Work Execution', label: 'Work Execution & Handover', icon: Award },
+        { id: 'Project Tracking', label: 'Tasks & Milestones', icon: CheckSquare },
+        { id: 'Daily Site Reports', label: 'Daily Site Reports', icon: ClipboardCheck },
+        { id: 'Quality & Safety', label: 'Quality & Safety', icon: ShieldCheck }
       ]
     },
     {
-      title: 'INTELLIGENCE & ADMIN',
+      title: 'PROCUREMENT & STORES',
       items: [
-        { id: 'AI Assistant', label: 'AI Studio Assistant', icon: Bot },
+        { id: 'Suppliers', label: 'Suppliers', icon: Package },
+        { id: 'Vendors', label: 'Vendors & Contractors', icon: Truck },
+        { id: 'Purchase Requests', label: 'Purchase Requests', icon: FileSpreadsheet },
+        { id: 'Procurement', label: 'Purchase Orders', icon: ShoppingCart },
+        { id: 'Goods Receipt Notes', label: 'Goods Receipt Notes', icon: PackageCheck },
+        { id: 'Inventory', label: 'Inventory & Site Issue', icon: ArrowDownUp }
+      ]
+    },
+    {
+      title: 'WORKFORCE',
+      items: [
+        { id: 'Labour Management', label: 'Labour Management', icon: HardHat },
+        { id: 'Attendance', label: 'Attendance', icon: CalendarCheck },
+        { id: 'Labour Allocation', label: 'Labour Allocation', icon: Users },
+        { id: 'Wage Management', label: 'Wage Management', icon: DollarSign }
+      ]
+    },
+    {
+      title: 'FINANCE',
+      items: [
+        { id: 'Payments', label: 'Customer Payments', icon: CreditCard },
+        { id: 'Supplier Payments', label: 'Supplier Payments', icon: Receipt },
+        { id: 'Vendor Payments', label: 'Vendor Payments', icon: Receipt },
+        { id: 'Labour Payments', label: 'Labour Payments', icon: DollarSign },
+        { id: 'Expenses', label: 'Expenses & Margins', icon: TrendingUp }
+      ]
+    },
+    {
+      title: 'ADMINISTRATION',
+      items: [
+        { id: 'Employees', label: 'Employees', icon: Users },
         { id: 'Users & Roles', label: 'Users & Roles', icon: Shield },
+        { id: 'Documents', label: 'Documents', icon: FolderOpen },
+        { id: 'Support', label: 'Client Tickets', icon: MessageSquare },
+        { id: 'AI Assistant', label: 'AI Studio Assistant', icon: Bot },
         { id: 'Audit Logs', label: 'Audit Logs', icon: ClipboardList },
-        { id: 'Settings', label: 'System Settings', icon: Settings }
+        { id: 'Settings', label: 'Settings', icon: Settings }
       ]
     }
   ];

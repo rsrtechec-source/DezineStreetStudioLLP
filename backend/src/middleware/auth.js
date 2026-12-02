@@ -26,7 +26,13 @@ export function auth(requiredRoles = []) {
         return res.status(401).json({ message: 'Invalid or deactivated session' });
       }
       if (requiredRoles.length && !requiredRoles.includes(user.role)) {
-        if (!(user.role === 'SUPER_ADMIN' && requiredRoles.includes('ADMIN'))) {
+        const implied =
+          (user.role === 'SUPER_ADMIN' && requiredRoles.includes('ADMIN')) ||
+          (user.role === 'PROCUREMENT_MANAGER' && requiredRoles.includes('PROCUREMENT')) ||
+          (user.role === 'PROCUREMENT' && requiredRoles.includes('PROCUREMENT_MANAGER')) ||
+          (user.role === 'FINANCE_MANAGER' && requiredRoles.includes('FINANCE')) ||
+          (user.role === 'FINANCE' && requiredRoles.includes('FINANCE_MANAGER'));
+        if (!implied) {
           return res.status(403).json({ message: 'Insufficient permissions for this action' });
         }
       }

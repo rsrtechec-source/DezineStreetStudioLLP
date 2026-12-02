@@ -19,3 +19,21 @@
 | **Phase 11–14: Proposals, Execution, ERP & Finance** | **COMPLETED** | Immutable approved proposals (`409` guard), auto-generated milestone GST invoices, PO -> GRN stock increment, idempotent Razorpay payment verification. |
 | **Phase 15: Context-Isolated AI Assistant** | **COMPLETED** | Customer & Admin contextual AI assistant with OpenAI API support (`OPENAI_API_KEY`) + architectural reasoning fallback. |
 | **Phase 20: Automated & Browser QA** | **COMPLETED** | Automated security/isolation/financial integration test suite (`backend/tests/api.test.js`) + end-to-end Playwright browser checks across desktop and mobile. |
+
+---
+
+## Enterprise Turnkey ERP Upgrade Progress (2026-12-02)
+
+- **Backend Integration Suite (`npm test --prefix backend`):** **15/15 tests passing** (security, cross-portal login separation, customer isolation on internal ERP endpoints, 13 RBAC roles, CRM lead->site-visit->conversion, GST quotations + immutability, work order generation, PR->PO->GRN->negative-stock guard, labour advances/wages, DPR, QC, handover & reports)
+- **Frontend Production Build (`npm run build --prefix frontend`):** **Passed** (`2,222` modules, `0` errors)
+- **Live Browser Verification:** Verified desktop (`1440x900`) & mobile (`390x844`) across Admin Portal and Customer Portal with zero console or HTTP errors.
+
+| Phase | Scope | Status |
+| :--- | :--- | :--- |
+| **Phase 1: Audit & Implementation Plan** | Gap analysis & phased architecture in `docs/PROJECT_AUDIT.md` and `docs/IMPLEMENTATION_PROGRESS.md` | **COMPLETED** |
+| **Phase 2: Schema, Seed & CRM Module** | Extended Prisma models (SQLite + PostgreSQL), Follow-ups, Site Visits, Duplicate Detection & Customer 360 links | **COMPLETED** |
+| **Phase 3: Quotations & Work Orders** | CGST/SGST/IGST Quotation lifecycle + `WorkOrder` generation, line items, milestones & Customer views | **COMPLETED** |
+| **Phase 4: Vendors, Suppliers & Labour** | Separate `Vendor` & `Supplier` experiences, SKU catalogues, `LabourWorker` registry, Attendance, Allocation & Wages | **COMPLETED** |
+| **Phase 5: Work Execution & Inventory** | Daily Site Reports, Quality Checks, Change Orders, Purchase Requests, GRN & Inventory Transactions | **COMPLETED** |
+| **Phase 6: Finance, Reports & Navigation** | Multi-party Payment Ledgers, Project Profitability, 9 Management Reports & Full Grouped Admin Navigation | **COMPLETED** |
+| **Phase 7: End-to-End QA & Deployment** | Full workflow integration tests, production build, browser verification & GitHub push | **COMPLETED** |

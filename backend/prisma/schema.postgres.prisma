@@ -17,6 +17,10 @@ model User {
   status             String    @default("ACTIVE")
   city               String?
   company            String?
+  department         String?
+  designation        String?
+  employeeCode       String?
+  joinDate           String?
   assignedSupport    String?
   internalNotes      String?
   resetToken         String?
@@ -24,33 +28,82 @@ model User {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  properties   Property[]
-  projects     Project[]       @relation("CustomerProjects")
-  assignedProj Project[]       @relation("DesignerProjects")
-  managedProj  Project[]       @relation("ManagerProjects")
-  notifications Notification[]
-  auditLogs    AuditLog[]
-  tickets      SupportTicket[]
-  chatSessions ChatSession[]
+  properties     Property[]
+  projects       Project[]       @relation("CustomerProjects")
+  assignedProj   Project[]       @relation("DesignerProjects")
+  managedProj    Project[]       @relation("ManagerProjects")
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+  tickets        SupportTicket[]
+  chatSessions   ChatSession[]
+  leadActivities LeadActivity[]
+  siteVisits     SiteVisit[]
 }
 
 model Lead {
-  id                  String   @id @default(cuid())
+  id                  String         @id @default(cuid())
   name                String
   email               String
   phone               String?
   city                String?
-  propertyType        String   @default("Apartment")
-  areaSqft            Float    @default(0)
-  budget              Float    @default(0)
-  source              String   @default("Website")
-  stage               String   @default("NEW") // NEW, CONTACTED, SITE_VISIT, QUALIFIED, CONVERTED, LOST
+  propertyType        String         @default("Apartment")
+  propertyAddress     String?
+  areaSqft            Float          @default(0)
+  budget              Float          @default(0)
+  source              String         @default("Website")
+  campaign            String?
+  stage               String         @default("NEW") // NEW, CONTACTED, SITE_VISIT_SCHEDULED, SITE_VISIT_COMPLETED, QUALIFIED, QUOTATION_SENT, NEGOTIATION, WON, CONVERTED, LOST
+  priority            String         @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  score               Int            @default(50)
+  expectedTimeline    String?
   assignedTo          String?
   followUpDate        String?
+  lostReason          String?
+  competitor          String?
   notes               String?
   convertedCustomerId String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  activities          LeadActivity[]
+  siteVisits          SiteVisit[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+}
+
+model LeadActivity {
+  id               String   @id @default(cuid())
+  leadId           String
+  lead             Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId           String?
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  activityType     String   @default("CALL") // CALL, WHATSAPP, EMAIL, MEETING, FOLLOW_UP, NOTE
+  subject          String
+  notes            String?
+  nextFollowUpDate String?
+  outcome          String?
+  createdAt        DateTime @default(now())
+}
+
+model SiteVisit {
+  id                  String    @id @default(cuid())
+  visitNumber         String    @unique @default(cuid())
+  leadId              String?
+  lead                Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  customerId          String?
+  propertyId          String?
+  property            Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  projectId           String?
+  project             Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  assignedToId        String?
+  assignedTo          User?     @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  scheduledAt         String
+  status              String    @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, RESCHEDULED
+  address             String?
+  measurementsJson    Json?
+  requirementsSummary String?
+  siteConditions      String?
+  photosJson          Json?
+  notes               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 model Property {
@@ -74,6 +127,7 @@ model Property {
   floorPlanUrl  String?
   notes         String?
   projects      Project[]
+  siteVisits    SiteVisit[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -110,9 +164,18 @@ model Project {
   expenses           Expense[]
   purchaseOrders     PurchaseOrder[]
   documents          Document[]
-  shortlists         ProjectMaterial[]
-  tickets            SupportTicket[]
-  createdAt          DateTime            @default(now())
+  shortlists        ProjectMaterial[]
+  tickets           SupportTicket[]
+  siteVisits        SiteVisit[]
+  workOrders        WorkOrder[]
+  dailyReports      SiteDailyReport[]
+  qualityChecks     QualityInspection[]
+  changeOrders      ProjectChangeOrder[]
+  labourAssignments LabourAssignment[]
+  purchaseRequests  PurchaseRequest[]
+  materialIssues    MaterialIssue[]
+  vendorPayments    VendorPayment[]
+  createdAt         DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
 
@@ -167,42 +230,56 @@ model DesignVersion {
 }
 
 model Vendor {
-  id             String          @id @default(cuid())
-  name           String
-  category       String
-  contactPerson  String?
-  email          String?
-  phone          String?
-  city           String          @default("Bengaluru")
-  gstin          String?
-  rating         Float           @default(4.5)
-  status         String          @default("ACTIVE")
-  materials      Material[]
-  purchaseOrders PurchaseOrder[]
-  createdAt      DateTime        @default(now())
+  id               String            @id @default(cuid())
+  partnerType      String            @default("VENDOR") // VENDOR, SUPPLIER
+  name             String
+  category         String
+  specialization   String?
+  contactPerson    String?
+  email            String?
+  phone            String?
+  city             String            @default("Bengaluru")
+  serviceLocations String?
+  gstin            String?
+  paymentTerms     String            @default("30 Days Net")
+  leadTimeDays     Int               @default(7)
+  bankDetails      String?
+  rateCard         Json?
+  contractsSummary String?
+  rating           Float             @default(4.5)
+  status           String            @default("ACTIVE")
+  materials        Material[]
+  purchaseOrders   PurchaseOrder[]
+  purchaseRequests PurchaseRequest[] @relation("SupplierPurchaseRequests")
+  workOrders       WorkOrder[]
+  vendorPayments   VendorPayment[]
+  labourWorkers    LabourWorker[]
+  createdAt        DateTime          @default(now())
 }
 
 model Material {
-  id          String            @id @default(cuid())
-  name        String
-  category    String
-  brand       String            @default("Studio Select")
-  description String?
-  spec        String?
-  dimensions  String?
-  unit        String            @default("sqft")
-  costPrice   Float             @default(0)
-  unitPrice   Float
-  gstPct      Float             @default(18)
-  sku         String?           @unique
-  stockQty    Float             @default(100)
-  minStock    Float             @default(20)
-  swatchColor String            @default("#B8A995")
-  status      String            @default("ACTIVE")
-  supplierId  String?
-  supplier    Vendor?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  shortlists  ProjectMaterial[]
-  createdAt   DateTime          @default(now())
+  id             String                 @id @default(cuid())
+  name           String
+  category       String
+  brand          String                 @default("Studio Select")
+  description    String?
+  spec           String?
+  dimensions     String?
+  unit           String                 @default("sqft")
+  costPrice      Float                  @default(0)
+  unitPrice      Float
+  gstPct         Float                  @default(18)
+  sku            String?                @unique
+  stockQty       Float                  @default(100)
+  minStock       Float                  @default(20)
+  swatchColor    String                 @default("#B8A995")
+  status         String                 @default("ACTIVE")
+  supplierId     String?
+  supplier       Vendor?                @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  shortlists     ProjectMaterial[]
+  inventoryTxs   InventoryTransaction[]
+  materialIssues MaterialIssue[]
+  createdAt      DateTime               @default(now())
 }
 
 model ProjectMaterial {
@@ -239,24 +316,91 @@ model Estimate {
 }
 
 model Proposal {
-  id              String   @id @default(cuid())
-  proposalNumber  String   @unique @default(cuid())
-  projectId       String
-  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title           String
-  description     String?
-  scopeSummary    String?
-  timelineWeeks   Int      @default(8)
-  paymentTerms    String   @default("10% Booking • 40% Design Approval • 30% Material Dispatch • 20% Handover")
-  warranty        String   @default("10 Years Structural Modular Warranty • 1 Year Hardware Service")
-  exclusions      String   @default("Civil structural alterations, loose appliances, and municipal permits unless specified.")
-  amount          Float
-  status          String   @default("DRAFT") // DRAFT, SENT, IN_REVISION, APPROVED, REJECTED
-  version         Int      @default(1)
-  customerComment String?
-  approvedAt      DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                 String      @id @default(cuid())
+  proposalNumber     String      @unique @default(cuid())
+  quotationNumber    String?
+  projectId          String
+  project            Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title              String
+  description        String?
+  scopeSummary       String?
+  timelineWeeks      Int         @default(8)
+  paymentTerms       String      @default("10% Booking • 40% Design Approval • 30% Material Dispatch • 20% Handover")
+  warranty           String      @default("10 Years Structural Modular Warranty • 1 Year Hardware Service")
+  exclusions         String      @default("Civil structural alterations, loose appliances, and municipal permits unless specified.")
+  subtotal           Float       @default(0)
+  discountPct        Float       @default(0)
+  discountAmount     Float       @default(0)
+  cgstPct            Float       @default(9)
+  sgstPct            Float       @default(9)
+  igstPct            Float       @default(0)
+  gstAmount          Float       @default(0)
+  amount             Float
+  lineItems          Json?
+  validUntil         String?
+  status             String      @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, SENT, VIEWED, REVISION_REQUESTED, IN_REVISION, ACCEPTED, REJECTED, EXPIRED
+  version            Int         @default(1)
+  customerComment    String?
+  internalApprovedBy String?
+  internalApprovedAt DateTime?
+  viewedAt           DateTime?
+  approvedAt         DateTime?
+  workOrders         WorkOrder[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+}
+
+model WorkOrder {
+  id                 String               @id @default(cuid())
+  workOrderNumber    String               @unique
+  projectId          String
+  project            Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  proposalId         String?
+  proposal           Proposal?            @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  vendorId           String?
+  vendor             Vendor?              @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  title              String
+  scopeOfWork        String?
+  startDate          String?
+  targetEndDate      String?
+  subtotal           Float                @default(0)
+  taxAmount          Float                @default(0)
+  totalAmount        Float                @default(0)
+  status             String               @default("DRAFT") // DRAFT, ISSUED, IN_PROGRESS, ON_HOLD, COMPLETED, CLOSED
+  terms              String?
+  assignedSupervisor String?
+  customerVisible    Boolean              @default(true)
+  approvedBy         String?
+  lineItems          WorkOrderLineItem[]
+  milestones         WorkOrderMilestone[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+}
+
+model WorkOrderLineItem {
+  id          String    @id @default(cuid())
+  workOrderId String
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  itemName    String
+  category    String    @default("Modular")
+  roomName    String    @default("General")
+  unit        String    @default("sqft")
+  quantity    Float     @default(1)
+  unitRate    Float     @default(0)
+  amount      Float     @default(0)
+  status      String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
+}
+
+model WorkOrderMilestone {
+  id          String    @id @default(cuid())
+  workOrderId String
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  title       String
+  percentage  Float     @default(25)
+  amount      Float     @default(0)
+  dueDate     String?
+  status      String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED
+  completedAt DateTime?
 }
 
 model Task {
@@ -277,18 +421,20 @@ model Task {
 }
 
 model PurchaseOrder {
-  id           String   @id @default(cuid())
-  poNumber     String   @unique @default(cuid())
-  projectId    String?
-  project      Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  vendorId     String
-  vendor       Vendor   @relation(fields: [vendorId], references: [id])
-  items        Json
-  totalAmount  Float
-  status       String   @default("ISSUED") // DRAFT, ISSUED, RECEIVED, CANCELLED
-  expectedDate String?
-  receivedAt   DateTime?
-  createdAt    DateTime @default(now())
+  id            String             @id @default(cuid())
+  poNumber      String             @unique @default(cuid())
+  projectId     String?
+  project       Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  vendorId      String
+  vendor        Vendor             @relation(fields: [vendorId], references: [id])
+  prId          String?
+  items         Json
+  totalAmount   Float
+  status        String             @default("ISSUED") // DRAFT, ISSUED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED
+  expectedDate  String?
+  receivedAt    DateTime?
+  goodsReceipts GoodsReceiptNote[]
+  createdAt     DateTime           @default(now())
 }
 
 model Invoice {
@@ -388,4 +534,201 @@ model SystemSetting {
   key       String   @unique
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+model VendorPayment {
+  id             String   @id @default(cuid())
+  paymentNumber  String   @unique
+  vendorId       String
+  vendor         Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  referenceType  String   @default("WORK_ORDER") // WORK_ORDER, PURCHASE_ORDER, ADVANCE
+  referenceId    String?
+  amount         Float
+  paymentMode    String   @default("NEFT")
+  transactionRef String?
+  paymentDate    String
+  status         String   @default("PAID") // PENDING, PAID
+  notes          String?
+  createdAt      DateTime @default(now())
+}
+
+model LabourWorker {
+  id             String             @id @default(cuid())
+  workerCode     String             @unique
+  name           String
+  phone          String?
+  skillType      String             @default("Carpenter") // Carpenter, Electrician, Plumber, Painter, Civil, Modular Installer, Helper
+  skillLevel     String             @default("SKILLED") // SKILLED, SEMI_SKILLED, HELPER
+  dailyWage      Float              @default(900)
+  overtimeRate   Float              @default(150)
+  aadhaarLast4   String?
+  city           String             @default("Bengaluru")
+  vendorId       String?
+  vendor         Vendor?            @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  advanceBalance Float              @default(0)
+  status         String             @default("ACTIVE")
+  attendance     LabourAttendance[]
+  assignments    LabourAssignment[]
+  payments       LabourPayment[]
+  createdAt      DateTime           @default(now())
+}
+
+model LabourAttendance {
+  id             String       @id @default(cuid())
+  workerId       String
+  worker         LabourWorker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  projectId      String?
+  attendanceDate String
+  status         String       @default("PRESENT") // PRESENT, HALF_DAY, ABSENT
+  hoursWorked    Float        @default(8)
+  overtimeHours  Float        @default(0)
+  notes          String?
+  recordedBy     String?
+  createdAt      DateTime     @default(now())
+}
+
+model LabourAssignment {
+  id          String       @id @default(cuid())
+  workerId    String
+  worker      LabourWorker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workOrderId String?
+  roleOnSite  String?
+  startDate   String
+  endDate     String?
+  status      String       @default("ACTIVE") // ACTIVE, COMPLETED
+  createdAt   DateTime     @default(now())
+}
+
+model LabourPayment {
+  id              String       @id @default(cuid())
+  workerId        String
+  worker          LabourWorker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  projectId       String?
+  periodStart     String
+  periodEnd       String
+  daysWorked      Float        @default(0)
+  overtimeHours   Float        @default(0)
+  grossWage       Float        @default(0)
+  advanceDeducted Float        @default(0)
+  netPaid         Float
+  paymentType     String       @default("WAGE") // WAGE, ADVANCE
+  paymentMode     String       @default("CASH")
+  paidDate        String
+  status          String       @default("PAID")
+  notes           String?
+  createdAt       DateTime     @default(now())
+}
+
+model SiteDailyReport {
+  id              String   @id @default(cuid())
+  reportNumber    String   @unique
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reportDate      String
+  supervisorName  String
+  summary         String
+  workCompleted   String
+  workforceCount  Int      @default(0)
+  weatherOrAccess String?
+  issuesAndDelays String?
+  nextDayPlan     String?
+  photosJson      Json?
+  progressPct     Int      @default(0)
+  createdAt       DateTime @default(now())
+}
+
+model QualityInspection {
+  id               String    @id @default(cuid())
+  inspectionNumber String    @unique
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stageName        String
+  inspectorName    String
+  inspectionDate   String
+  checklistJson    Json
+  score            Int       @default(90)
+  status           String    @default("PASSED") // PASSED, RECTIFICATION_REQUIRED, FAILED
+  snagNotes        String?
+  rectifiedAt      DateTime?
+  createdAt        DateTime  @default(now())
+}
+
+model ProjectChangeOrder {
+  id                String   @id @default(cuid())
+  changeNumber      String   @unique
+  projectId         String
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title             String
+  description       String?
+  costDelta         Float    @default(0)
+  timelineDeltaDays Int      @default(0)
+  status            String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  requestedBy       String?
+  approvedBy        String?
+  createdAt         DateTime @default(now())
+}
+
+model PurchaseRequest {
+  id             String   @id @default(cuid())
+  prNumber       String   @unique
+  projectId      String?
+  project        Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  requestedBy    String
+  supplierId     String?
+  supplier       Vendor?  @relation("SupplierPurchaseRequests", fields: [supplierId], references: [id], onDelete: SetNull)
+  items          Json
+  estimatedTotal Float    @default(0)
+  neededByDate   String?
+  priority       String   @default("MEDIUM")
+  status         String   @default("PENDING") // PENDING, APPROVED, REJECTED, CONVERTED_TO_PO
+  approvedBy     String?
+  notes          String?
+  createdAt      DateTime @default(now())
+}
+
+model GoodsReceiptNote {
+  id              String        @id @default(cuid())
+  grnNumber       String        @unique
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receivedBy      String
+  receivedDate    String
+  itemsReceived   Json
+  qualityStatus   String        @default("ACCEPTED") // ACCEPTED, PARTIAL, REJECTED
+  notes           String?
+  createdAt       DateTime      @default(now())
+}
+
+model InventoryTransaction {
+  id           String   @id @default(cuid())
+  materialId   String
+  material     Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  projectId    String?
+  txType       String   // INWARD_GRN, ISSUE_TO_SITE, RETURN, WASTAGE, ADJUSTMENT
+  quantity     Float
+  balanceAfter Float
+  referenceNo  String?
+  notes        String?
+  createdBy    String?
+  createdAt    DateTime @default(now())
+}
+
+model MaterialIssue {
+  id          String   @id @default(cuid())
+  issueNumber String   @unique
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  materialId  String
+  material    Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  quantity    Float
+  issuedTo    String
+  issueDate   String
+  purpose     String?
+  returnedQty Float    @default(0)
+  wastageQty  Float    @default(0)
+  createdAt   DateTime @default(now())
 }

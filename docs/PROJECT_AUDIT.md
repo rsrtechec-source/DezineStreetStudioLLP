@@ -58,3 +58,29 @@
 3. **Milestone C (Customer 360, CRM Kanban & Property CRUD):** Add `GET/PATCH /api/customers/:id/360`, internal notes, staff assignment, activate/deactivate, Property Edit/Delete, and Kanban CRM board.
 4. **Milestone D (Proposal Immutability & Payment Idempotency):** Harden `PATCH /api/proposals/:id/status` and `POST /api/invoices/:id/verify-payment`.
 5. **Milestone E (Automated QA Suite & Browser Verification):** Write and run automated backend integration & security tests (`npm test` in `backend/`) and verify live UI across desktop & mobile widths.
+
+## 5. Enterprise Interior Design & Turnkey ERP Upgrade Audit (2026-12-02)
+
+Following completion of Milestones A–E (Render unified deployment setup, brand normalization to **Aura Interiors**, hidden credential security, and 8/8 passing API tests), this upgrade expands the platform into a complete connected turnkey ERP:
+
+| # | Business Area | Current Status (Pre-Upgrade) | Enterprise ERP Target |
+|---|---|---|---|
+| 1 | **CRM & Lead Generation** | Basic `Lead` model + stage Kanban + convert to customer/project | Full 9-stage pipeline (`NEW` -> `CONTACTED` -> `SITE_VISIT_SCHEDULED` -> `SITE_VISIT_COMPLETED` -> `QUALIFIED` -> `QUOTATION_SENT` -> `NEGOTIATION` -> `WON` / `LOST`), follow-up logs (`LeadActivity`), Site Visit scheduling/measurement recording (`SiteVisit`), duplicate lead detection, lost reasons, CRM analytics. |
+| 2 | **Customer Management** | Customer 360 v1 (profile, properties, projects, proposals, invoices, tickets) | Linked Site Visits, Work Orders, Design Approvals, Communication History, Project Progress & Payments ledger inside Customer 360 (`GET /api/customers/:id/360`). |
+| 3 | **Quotation** | `Proposal` model with version tracking & approval -> invoice creation | Full Quotation lifecycle (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `SENT`, `VIEWED`, `REVISION_REQUESTED`, `ACCEPTED`, `REJECTED`, `EXPIRED`), automatic `QTN-` numbering, line items, CGST/SGST/IGST breakdown, validity date, printable PDF/view, immutable once accepted. |
+| 4 | **Work Order** | Missing | Dedicated `WorkOrder`, `WorkOrderLineItem`, and `WorkOrderMilestone` generated directly from Accepted Quotations; status flow (`DRAFT -> ISSUED -> IN_PROGRESS -> ON_HOLD -> COMPLETED -> CLOSED`); customer read-only view & printable view. |
+| 5 | **Design** | 2D (`TwoDStudio`) + 3D (`ThreeCanvas`) + `DesignVersion` | Formal Design Approval queue (`Design Approvals`), revision history, drawing sign-off blocking execution start until approved, plus Customer Design Sign-off. |
+| 6 | **Work Execution** | Basic `Task` list/Gantt | `SiteDailyReport` (work completed, workforce count, photos, issues/delays), `QualityInspection` (checklist score, snag items, pass/fail, rectification), `ProjectChangeOrder`, Milestone acceptance & Project Handover summary. |
+| 7 | **Vendors** | Shared `Vendor` model | Dedicated `VENDOR` experience (contractors/carpenters/electricians/painters), service locations, JSON rate cards, work order assignments, vendor billing & payment ledger, SLA/quality rating. |
+| 8 | **Suppliers** | Merged into `Vendor` | Dedicated `SUPPLIER` experience (plywood, laminates, hardware, lighting), supplier SKU product catalog, lead times, MOQ, procurement history, supplier payments. |
+| 9 | **Labours** | Missing | Complete `LabourWorker` registry (skilled/semi-skilled/helper), daily `LabourAttendance` (check-in/out, overtime, site/project), `LabourAssignment`, `LabourPayment` (wages, advances, net payout). |
+| 10 | **Inventory, Finance & Navigation** | Basic `PurchaseOrder` + `Invoice` + `Expense` | `PurchaseRequest` approval -> `PurchaseOrder` -> `GoodsReceiptNote` -> `InventoryTransaction` & `MaterialIssue` (zero negative stock enforcement), `VendorPayment` / Supplier / Labour ledgers, Project Profitability & 9 Management Reports, and full Section 12 Grouped Admin Sidebar + 13 RBAC roles. |
+
+### Phased Execution Plan
+- **Phase 1:** Audit & Architecture Plan (`docs/PROJECT_AUDIT.md`, `docs/IMPLEMENTATION_PROGRESS.md`)
+- **Phase 2:** Prisma Schema & Postgres sync + Seed expansion + Modular CRM (`crmRoutes.js`), Follow-Ups, Site Visits & Enhanced Customer 360
+- **Phase 3:** Quotations (CGST/SGST/IGST & lifecycle) + Work Order Management (`workOrderRoutes.js`)
+- **Phase 4:** Dedicated Vendors, Suppliers (`partnerRoutes.js`) & Labour Management (`labourRoutes.js`)
+- **Phase 5:** Site Work Execution, DPR, Quality Checks (`executionRoutes.js`) + Purchase Requests, GRN & Inventory Transactions (`inventoryRoutes.js`)
+- **Phase 6:** Multi-ledger Finance, Profitability & Management Analytics (`financeReportRoutes.js`), Employees directory & Full Grouped Admin Navigation + Customer Isolation
+- **Phase 7:** Full 22-Step End-to-End Integration Tests, Render Production Build, Live Browser Verification & Git Push (`main`)

@@ -10,13 +10,17 @@ export async function seedDatabase() {
 
   // 1. Seed Users across Customer & Admin/Staff Roles
   const userSpecs = [
-    { name: 'Vikramaditya Rao', email: 'admin@example.com', role: 'SUPER_ADMIN', phone: '+91 98450 11223', city: 'Bengaluru', company: 'INTERIO360 Studio' },
+    { name: 'Vikramaditya Rao', email: 'admin@example.com', role: 'SUPER_ADMIN', phone: '+91 98450 11223', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Executive', designation: 'Managing Director', employeeCode: 'EMP-001', joinDate: '2024-01-10' },
     { name: 'Priya Sharma', email: 'customer@example.com', role: 'CUSTOMER', phone: '+91 98801 44556', city: 'Bengaluru', company: 'Homeowner' },
     { name: 'Rahul Mehta', email: 'rahul.customer@example.com', role: 'CUSTOMER', phone: '+91 99002 77889', city: 'Bengaluru', company: 'Homeowner' },
-    { name: 'Ananya Roy', email: 'designer@example.com', role: 'DESIGNER', phone: '+91 98451 33445', city: 'Bengaluru', company: 'INTERIO360 Studio' },
-    { name: 'Karthik Nair', email: 'pm@example.com', role: 'PROJECT_MANAGER', phone: '+91 98452 55667', city: 'Bengaluru', company: 'INTERIO360 Studio' },
-    { name: 'Meera Iyer', email: 'estimator@example.com', role: 'ESTIMATOR', phone: '+91 98453 66778', city: 'Bengaluru', company: 'INTERIO360 Studio' },
-    { name: 'Suresh Menon', email: 'finance@example.com', role: 'FINANCE', phone: '+91 98454 88990', city: 'Bengaluru', company: 'INTERIO360 Studio' },
+    { name: 'Ananya Roy', email: 'designer@example.com', role: 'DESIGNER', phone: '+91 98451 33445', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Design Studio', designation: 'Lead Interior Architect', employeeCode: 'EMP-002', joinDate: '2024-03-15' },
+    { name: 'Karthik Nair', email: 'pm@example.com', role: 'PROJECT_MANAGER', phone: '+91 98452 55667', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Project Operations', designation: 'Senior Project Manager', employeeCode: 'EMP-003', joinDate: '2024-04-01' },
+    { name: 'Meera Iyer', email: 'estimator@example.com', role: 'ESTIMATOR', phone: '+91 98453 66778', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Commercial', designation: 'Lead QS & Estimator', employeeCode: 'EMP-004', joinDate: '2024-05-12' },
+    { name: 'Suresh Menon', email: 'finance@example.com', role: 'FINANCE', phone: '+91 98454 88990', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Finance & Accounts', designation: 'Finance Controller', employeeCode: 'EMP-005', joinDate: '2024-06-01' },
+    { name: 'Rohan Malhotra', email: 'sales@example.com', role: 'SALES_EXECUTIVE', phone: '+91 98455 77112', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'CRM & Sales', designation: 'Senior Sales Advisor', employeeCode: 'EMP-006', joinDate: '2024-07-10' },
+    { name: 'Prakash Gowda', email: 'supervisor@example.com', role: 'SITE_SUPERVISOR', phone: '+91 98456 88223', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Site Execution', designation: 'Site Execution Supervisor', employeeCode: 'EMP-007', joinDate: '2024-08-01' },
+    { name: 'Divya Krishnan', email: 'procurement@example.com', role: 'PROCUREMENT_MANAGER', phone: '+91 98457 99334', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Procurement & Stores', designation: 'Procurement Head', employeeCode: 'EMP-008', joinDate: '2024-09-05' },
+    { name: 'Mahesh Yadav', email: 'labour@example.com', role: 'LABOUR_MANAGER', phone: '+91 98458 11445', city: 'Bengaluru', company: 'Aura Interiors Studio', department: 'Workforce Ops', designation: 'Workforce Coordinator', employeeCode: 'EMP-009', joinDate: '2024-10-01' },
     { name: 'Rajesh Buildcraft', email: 'contractor@example.com', role: 'CONTRACTOR', phone: '+91 97400 11220', city: 'Bengaluru', company: 'Buildcraft Civil Works' },
     { name: 'Apex Interiors Supply', email: 'vendor@example.com', role: 'VENDOR', phone: '+91 97401 33440', city: 'Bengaluru', company: 'Apex Timber & Hardware' }
   ];
@@ -25,7 +29,17 @@ export async function seedDatabase() {
   for (const u of userSpecs) {
     const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: { name: u.name, role: u.role, phone: u.phone, city: u.city, company: u.company },
+      update: {
+        name: u.name,
+        role: u.role,
+        phone: u.phone,
+        city: u.city,
+        company: u.company,
+        department: u.department || null,
+        designation: u.designation || null,
+        employeeCode: u.employeeCode || null,
+        joinDate: u.joinDate || null
+      },
       create: { ...u, passwordHash }
     });
     usersByEmail[u.email] = user;
@@ -44,11 +58,11 @@ export async function seedDatabase() {
     create: {
       key: 'estimation_config',
       value: {
-        companyName: 'INTERIO360 Design & Turnkey Pvt. Ltd.',
+        companyName: 'Aura Interiors Design & Turnkey Pvt. Ltd.',
         gstin: '29AAACI3601F1Z5',
         address: 'Level 4, 100 Feet Road, Indiranagar, Bengaluru 560038',
         phone: '+91 80 4123 8900',
-        email: 'concierge@interio360.in',
+        email: 'concierge@aurainteriors.in',
         defaultGstPct: 18,
         defaultWastagePct: 5,
         designFeePct: 6,
@@ -64,18 +78,83 @@ export async function seedDatabase() {
     }
   });
 
-  // 3. Vendors
-  const vendorSpecs = [
-    { name: 'Apex Timber & Plywood Mart', category: 'Carpentry', contactPerson: 'Arvind Jain', email: 'sales@apextimber.in', phone: '+91 98455 10010', city: 'Bengaluru', gstin: '29AABCA1234D1Z1', rating: 4.8 },
-    { name: 'Hettich & Hafele Studio Hub', category: 'Hardware', contactPerson: 'Nikhil Rao', email: 'orders@hettichhub.in', phone: '+91 98455 20020', city: 'Bengaluru', gstin: '29AABCH5678E1Z2', rating: 4.9 },
-    { name: 'Lumina Architectural Lighting', category: 'Lighting', contactPerson: 'Divya Kapoor', email: 'projects@luminalight.in', phone: '+91 98455 30030', city: 'Mumbai', gstin: '27AABCL9012F1Z3', rating: 4.7 },
-    { name: 'Deccan Marble & Stone Works', category: 'Flooring', contactPerson: 'Imran Pasha', email: 'dispatch@deccanstone.in', phone: '+91 98455 40040', city: 'Bengaluru', gstin: '29AABCD3456G1Z4', rating: 4.6 }
+  // 3. Suppliers (Material Wholesale) & Execution Vendors (Service Contractors)
+  const partnerSpecs = [
+    { partnerType: 'SUPPLIER', name: 'Apex Timber & Plywood Mart', category: 'Plywood & Laminates', specialization: 'BWP Plywood, Veneers & Merino Laminates', contactPerson: 'Arvind Jain', email: 'sales@apextimber.in', phone: '+91 98455 10010', city: 'Bengaluru', serviceLocations: 'Bengaluru, Mysuru', gstin: '29AABCA1234D1Z1', paymentTerms: '30 Days Net', leadTimeDays: 3, rating: 4.8 },
+    { partnerType: 'SUPPLIER', name: 'Hettich & Hafele Studio Hub', category: 'Hardware & Fittings', specialization: 'Soft-Close Hinges, Channels & Wardrobe Organizers', contactPerson: 'Nikhil Rao', email: 'orders@hettichhub.in', phone: '+91 98455 20020', city: 'Bengaluru', serviceLocations: 'Pan Karnataka', gstin: '29AABCH5678E1Z2', paymentTerms: '15 Days Net', leadTimeDays: 2, rating: 4.9 },
+    { partnerType: 'SUPPLIER', name: 'Lumina Architectural Lighting', category: 'Lighting & Electrical', specialization: 'Architectural COBs, Track & Profile Systems', contactPerson: 'Divya Kapoor', email: 'projects@luminalight.in', phone: '+91 98455 30030', city: 'Mumbai', serviceLocations: 'Bengaluru, Mumbai, Pune', gstin: '27AABCL9012F1Z3', paymentTerms: '30 Days Net', leadTimeDays: 5, rating: 4.7 },
+    { partnerType: 'SUPPLIER', name: 'Deccan Marble & Stone Works', category: 'Marble, Quartz & Tiles', specialization: 'Italian Slabs, Engineered Quartz & Porcelain', contactPerson: 'Imran Pasha', email: 'dispatch@deccanstone.in', phone: '+91 98455 40040', city: 'Bengaluru', serviceLocations: 'Bengaluru', gstin: '29AABCD3456G1Z4', paymentTerms: '50% Advance / 50% Delivery', leadTimeDays: 6, rating: 4.6 },
+    {
+      partnerType: 'VENDOR',
+      name: 'Buildcraft Modular Carpentry Crew',
+      category: 'Carpentry Contractor',
+      specialization: 'Modular Kitchens, Wardrobes & Solid Wood Panelling',
+      contactPerson: 'Rajesh Sharma',
+      email: 'ops@buildcraftcrew.in',
+      phone: '+91 97400 11220',
+      city: 'Bengaluru',
+      serviceLocations: 'Whitefield, Indiranagar, Sarjapur, North Bengaluru',
+      gstin: '29AABCB7890H1Z5',
+      paymentTerms: 'Milestone Based (30/40/30)',
+      leadTimeDays: 2,
+      contractsSummary: 'Annual Turnkey Rate Contract — 10-Yr Structural SLA',
+      rateCard: [
+        { item: 'Carcass & Shutter Modular Carpentry', unit: 'sqft', rate: 320 },
+        { item: 'Fluted Veneer Panel Installation', unit: 'sqft', rate: 260 },
+        { item: 'Kitchen Countertop Cutting & Fitting', unit: 'job', rate: 8500 }
+      ],
+      rating: 4.8
+    },
+    {
+      partnerType: 'VENDOR',
+      name: 'SparkGrid MEP & Smart Wiring',
+      category: 'Electrical Contractor',
+      specialization: 'Concealed Wiring, DB Dressing, Automation & COB Fixing',
+      contactPerson: 'Sandeep Nair',
+      email: 'billing@sparkgrid.in',
+      phone: '+91 97401 44556',
+      city: 'Bengaluru',
+      serviceLocations: 'All Bengaluru Zones',
+      gstin: '29AABCS4321K1Z8',
+      paymentTerms: '15 Days from Inspection',
+      leadTimeDays: 1,
+      contractsSummary: 'Certified Class-A Electrical & Home Automation Contractor',
+      rateCard: [
+        { item: 'Light / Socket Point Chasing & Wiring', unit: 'point', rate: 480 },
+        { item: 'Profile LED Driver & Strip Installation', unit: 'meter', rate: 160 }
+      ],
+      rating: 4.7
+    },
+    {
+      partnerType: 'VENDOR',
+      name: 'Kaveri Gypsum & Surface Finishers',
+      category: 'Ceiling & Painting Contractor',
+      specialization: 'Saint-Gobain False Ceiling, Royal Silk & PU Polish',
+      contactPerson: 'Venkatesh Murthy',
+      email: 'kaverifinish@gmail.com',
+      phone: '+91 97402 66778',
+      city: 'Bengaluru',
+      serviceLocations: 'Bengaluru South & East',
+      gstin: '29AABCK6543L1Z2',
+      paymentTerms: 'Weekly Progress Billing',
+      leadTimeDays: 2,
+      contractsSummary: 'Dustless Sanding & Italian PU Booth Specialists',
+      rateCard: [
+        { item: 'Gyproc False Ceiling Labour + Channeling', unit: 'sqft', rate: 48 },
+        { item: '2 Coat Putty + 2 Coat Royale Emulsion', unit: 'sqft', rate: 18 }
+      ],
+      rating: 4.9
+    }
   ];
 
   const vendors = [];
-  for (const v of vendorSpecs) {
+  for (const v of partnerSpecs) {
     const existing = await prisma.vendor.findFirst({ where: { name: v.name } });
-    vendors.push(existing || (await prisma.vendor.create({ data: v })));
+    if (existing) {
+      vendors.push(await prisma.vendor.update({ where: { id: existing.id }, data: v }));
+    } else {
+      vendors.push(await prisma.vendor.create({ data: v }));
+    }
   }
 
   // 4. Comprehensive Material & Furniture Catalogue
@@ -109,56 +188,78 @@ export async function seedDatabase() {
     materials.push(mat);
   }
 
-  // 5. CRM Leads
-  await prisma.lead.createMany({
-    data: [
-      {
-        name: 'Siddharth & Kavya Reddy',
-        email: 'siddharth.r@example.com',
-        phone: '+91 98860 55112',
-        city: 'Bengaluru',
-        propertyType: 'Villa',
-        areaSqft: 3400,
-        budget: 3200000,
-        source: 'Website Consultation',
-        stage: 'SITE_VISIT',
-        assignedTo: 'Ananya Roy',
-        followUpDate: '2026-12-03',
-        notes: 'Looking for warm minimalist Japanese-Scandinavian villa interior with bespoke fluted oak paneling.'
-      },
-      {
-        name: 'Dr. Neha Kulkarni',
-        email: 'neha.k@example.com',
-        phone: '+91 99011 22334',
-        city: 'Bengaluru',
-        propertyType: 'Apartment',
-        areaSqft: 1650,
-        budget: 1450000,
-        source: 'Instagram Portfolio',
-        stage: 'QUALIFIED',
-        assignedTo: 'Vikramaditya Rao',
-        followUpDate: '2026-12-02',
-        notes: '3BHK at Prestige Shantiniketan, handover received. Wants quick modular kitchen + wardrobes.'
-      },
-      {
-        name: 'Arjun Kapoor (Studio Workspace)',
-        email: 'arjun.kapoor@example.com',
-        phone: '+91 98111 78901',
-        city: 'Mumbai',
-        propertyType: 'Commercial',
-        areaSqft: 2200,
-        budget: 2400000,
-        source: 'Referral',
-        stage: 'NEW',
-        assignedTo: 'Ananya Roy',
-        followUpDate: '2026-12-04',
-        notes: 'Boutique fintech office with acoustic meeting pods and warm bronze reception.'
-      }
-    ]
-  });
+  // 5-9. Core CRM Leads, Properties, Projects & Financials (idempotent guard)
+  let p1 = await prisma.project.findFirst({ where: { projectNumber: 'INT-2026-101' }, include: { rooms: true } });
+  let p2 = await prisma.project.findFirst({ where: { projectNumber: 'INT-2026-094' }, include: { rooms: true } });
+  let prop1 = await prisma.property.findFirst({ where: { customerId: priya.id } });
+  let prop2 = await prisma.property.findFirst({ where: { name: { contains: 'Palm Meadows' } } });
 
-  // 6. Customer Properties
-  const prop1 = await prisma.property.create({
+  if (!p1) {
+    // 5. CRM Leads
+    await prisma.lead.createMany({
+      data: [
+        {
+          name: 'Siddharth & Kavya Reddy',
+          email: 'siddharth.r@example.com',
+          phone: '+91 98860 55112',
+          city: 'Bengaluru',
+          propertyType: 'Villa',
+          propertyAddress: 'Adarsh Palm Retreat Phase 3, Bellandur',
+          areaSqft: 3400,
+          budget: 3200000,
+          source: 'Website Consultation',
+          campaign: 'Luxury Villa Turnkey Q4',
+          stage: 'SITE_VISIT_SCHEDULED',
+          priority: 'HIGH',
+          score: 86,
+          expectedTimeline: 'Jan 2027 Handover',
+          assignedTo: 'Rohan Malhotra',
+          followUpDate: '2026-12-03',
+          notes: 'Looking for warm minimalist Japanese-Scandinavian villa interior with bespoke fluted oak paneling.'
+        },
+        {
+          name: 'Dr. Neha Kulkarni',
+          email: 'neha.k@example.com',
+          phone: '+91 99011 22334',
+          city: 'Bengaluru',
+          propertyType: 'Apartment',
+          propertyAddress: 'Prestige Shantiniketan Tower B, Whitefield',
+          areaSqft: 1650,
+          budget: 1450000,
+          source: 'Instagram Portfolio',
+          campaign: 'Modular Kitchens Bengaluru',
+          stage: 'QUALIFIED',
+          priority: 'HIGH',
+          score: 82,
+          expectedTimeline: '60 Days',
+          assignedTo: 'Rohan Malhotra',
+          followUpDate: '2026-12-02',
+          notes: '3BHK at Prestige Shantiniketan, handover received. Wants quick modular kitchen + wardrobes.'
+        },
+        {
+          name: 'Arjun Kapoor (Studio Workspace)',
+          email: 'arjun.kapoor@example.com',
+          phone: '+91 98111 78901',
+          city: 'Mumbai',
+          propertyType: 'Commercial',
+          propertyAddress: 'One BKC Annex, Bandra East',
+          areaSqft: 2200,
+          budget: 2400000,
+          source: 'Referral',
+          campaign: 'Executive Offices',
+          stage: 'NEW',
+          priority: 'MEDIUM',
+          score: 68,
+          expectedTimeline: 'Q1 2027',
+          assignedTo: 'Ananya Roy',
+          followUpDate: '2026-12-04',
+          notes: 'Boutique fintech office with acoustic meeting pods and warm bronze reception.'
+        }
+      ]
+    });
+
+    // 6. Customer Properties
+    prop1 = await prisma.property.create({
     data: {
       customerId: priya.id,
       name: 'Prestige Lakeside Habitat — Tower 4, 1204',
@@ -179,7 +280,7 @@ export async function seedDatabase() {
     }
   });
 
-  const prop2 = await prisma.property.create({
+  prop2 = await prisma.property.create({
     data: {
       customerId: priya.id,
       name: 'Palm Meadows Courtyard Villa #42',
@@ -240,7 +341,7 @@ export async function seedDatabase() {
     ]
   };
 
-  const p1 = await prisma.project.create({
+  p1 = await prisma.project.create({
     data: {
       projectNumber: 'INT-2026-101',
       name: 'Prestige Habitat Warm Minimalist 2BHK',
@@ -342,7 +443,7 @@ export async function seedDatabase() {
   });
 
   // Project 2 (Approved & In Execution)
-  const p2 = await prisma.project.create({
+  p2 = await prisma.project.create({
     data: {
       projectNumber: 'INT-2026-094',
       name: 'Palm Meadows Courtyard Villa #42',
@@ -517,8 +618,381 @@ export async function seedDatabase() {
       { userId: priya.id, action: 'PAYMENT_VERIFIED', entity: 'Invoice', entityId: 'INV-2026-001', details: 'Verified ₹1,12,845 retainer payment via Razorpay UPI.' }
     ]
   });
+  } // end initial core seed guard
 
-  console.log('Aura Interiors database seeded completely!');
+  // 10. Enterprise Turnkey ERP Modules (CRM Activities, Site Visits, Work Orders, Workforce, DPR, Quality, PR/GRN, Inventory)
+  const salesExec = usersByEmail['sales@example.com'];
+  const supervisor = usersByEmail['supervisor@example.com'];
+  const procurementMgr = usersByEmail['procurement@example.com'];
+  const allLeads = await prisma.lead.findMany({ orderBy: { createdAt: 'asc' } });
+  const executionVendor = vendors.find((v) => v.partnerType === 'VENDOR') || vendors[0];
+  const mepVendor = vendors.find((v) => v.name.includes('SparkGrid')) || executionVendor;
+  const ceilingVendor = vendors.find((v) => v.name.includes('Kaveri')) || executionVendor;
+  const timberSupplier = vendors.find((v) => v.partnerType === 'SUPPLIER') || vendors[0];
+
+  if (allLeads.length && (await prisma.leadActivity.count()) === 0) {
+    await prisma.leadActivity.createMany({
+      data: [
+        {
+          leadId: allLeads[0].id,
+          userId: salesExec?.id || admin.id,
+          activityType: 'CALL',
+          subject: 'Initial Discovery & Style Brief Call',
+          notes: 'Clients prefer warm oak fluted panels and Japandi lighting; confirmed floor plan PDF available.',
+          nextFollowUpDate: '2026-12-03',
+          outcome: 'Interested — Site visit booked'
+        },
+        {
+          leadId: allLeads[1]?.id || allLeads[0].id,
+          userId: salesExec?.id || admin.id,
+          activityType: 'WHATSAPP',
+          subject: 'Shared Modular Kitchen Portfolio & Estimate Range',
+          notes: 'Sent Acrylic vs Matte Laminate comparison brochure and indicative ₹14.5L budget band.',
+          nextFollowUpDate: '2026-12-05',
+          outcome: 'Requested 2D kitchen layout option'
+        }
+      ]
+    });
+  }
+
+  if (p1 && (await prisma.siteVisit.count()) === 0) {
+    await prisma.siteVisit.createMany({
+      data: [
+        {
+          visitNumber: 'SV-2026-101',
+          leadId: allLeads[0]?.id || null,
+          assignedToId: supervisor?.id || pm.id,
+          scheduledAt: '2026-12-03 11:00',
+          status: 'SCHEDULED',
+          address: 'Adarsh Palm Retreat Phase 3, Villa 88, Bellandur, Bengaluru',
+          requirementsSummary: 'Laser survey of 3,400 sqft villa ground + first floor + staircase foyer.',
+          siteConditions: 'Possession handed over; lifts operational.',
+          notes: 'Carry Bosch laser measurer and sample veneer box.'
+        },
+        {
+          visitNumber: 'SV-2026-098',
+          customerId: priya.id,
+          propertyId: prop1?.id || null,
+          projectId: p1.id,
+          assignedToId: supervisor?.id || pm.id,
+          scheduledAt: '2026-11-12 10:30',
+          status: 'COMPLETED',
+          address: 'Prestige Lakeside Habitat Tower 4, 1204, Whitefield',
+          measurementsJson: { livingFt: '18 x 14 x 10', masterFt: '14 x 12 x 10', kitchenFt: '11 x 8 x 10', ceilingDropMaxIn: 6 },
+          requirementsSummary: 'Parallel kitchen with chimney ducting to east shaft; AC copper piping concealed.',
+          siteConditions: 'Wall plaster cured, wet points verified, 3-phase DB active.',
+          notes: 'Measurement sheet signed off by Priya Sharma on site.'
+        }
+      ]
+    });
+  }
+
+  // Enrich Proposals with CGST/SGST & Quotation Numbers
+  const proposals = await prisma.proposal.findMany();
+  for (const prop of proposals) {
+    if (!prop.quotationNumber) {
+      const subtotal = Math.round((prop.amount / 1.18) * 100) / 100;
+      const gstAmount = Math.round((prop.amount - subtotal) * 100) / 100;
+      await prisma.proposal.update({
+        where: { id: prop.id },
+        data: {
+          quotationNumber: prop.proposalNumber.replace('PROP-', 'QTN-'),
+          subtotal,
+          cgstPct: 9,
+          sgstPct: 9,
+          igstPct: 0,
+          gstAmount,
+          validUntil: '2026-12-31',
+          status: prop.status === 'APPROVED' ? 'ACCEPTED' : prop.status,
+          lineItems: [
+            { itemName: 'Modular Kitchen & Island Countertop Fabrication', room: 'Kitchen', unit: 'sqft', qty: 185, rate: 2150, amount: 397750 },
+            { itemName: 'Floor-to-Ceiling Wardrobes & Walk-in Carcass', room: 'Master Suite', unit: 'sqft', qty: 240, rate: 1850, amount: 444000 },
+            { itemName: 'Gypsum False Ceiling, Cove Lighting & Surface Paint', room: 'Whole Home', unit: 'sqft', qty: 980, rate: 145, amount: 142100 }
+          ]
+        }
+      });
+    }
+  }
+
+  if (p2 && (await prisma.workOrder.count()) === 0) {
+    const p2Prop = await prisma.proposal.findFirst({ where: { projectId: p2.id } });
+    await prisma.workOrder.create({
+      data: {
+        workOrderNumber: 'WO-2026-094-01',
+        projectId: p2.id,
+        proposalId: p2Prop?.id || null,
+        vendorId: executionVendor.id,
+        title: 'Palm Meadows Villa — Island Kitchen, Walk-In Closets & Fluted Wall Execution',
+        scopeOfWork: 'Supply & site installation of Rehau acrylic island kitchen, walk-in closets, and fluted Burma teak feature wall per locked V2 drawings.',
+        startDate: '2026-10-15',
+        targetEndDate: '2026-12-20',
+        subtotal: 2898305,
+        taxAmount: 521695,
+        totalAmount: 3420000,
+        status: 'IN_PROGRESS',
+        terms: 'Weekly quality sign-off by Site Supervisor; 5% retention held for 30 days post handover.',
+        assignedSupervisor: supervisor?.name || pm.name,
+        approvedBy: admin.name,
+        customerVisible: true,
+        lineItems: {
+          create: [
+            { itemName: 'Italian Marble Atrium Flooring & Mirror Polish', category: 'Flooring', roomName: 'Living Atrium', unit: 'sqft', quantity: 620, unitRate: 680, amount: 421600, status: 'COMPLETED' },
+            { itemName: 'Rehau High-Gloss Acrylic Island Kitchen & Quartz', category: 'Carpentry', roomName: 'Island Kitchen', unit: 'sqft', quantity: 260, unitRate: 2850, amount: 741000, status: 'IN_PROGRESS' },
+            { itemName: 'Master Walk-In Wardrobe with Glass Shutters & LED', category: 'Carpentry', roomName: 'Master Suite', unit: 'sqft', quantity: 320, unitRate: 2450, amount: 784000, status: 'IN_PROGRESS' },
+            { itemName: 'Gyproc Architectural Cove Ceiling & COB Lighting', category: 'Ceiling', roomName: 'All Rooms', unit: 'sqft', quantity: 1450, unitRate: 215, amount: 311750, status: 'COMPLETED' }
+          ]
+        },
+        milestones: {
+          create: [
+            { title: 'Civil, Marble Laying & Electrical Rough-In', percentage: 30, amount: 1026000, dueDate: '2026-11-10', status: 'COMPLETED', completedAt: new Date('2026-11-10') },
+            { title: 'Gypsum False Ceiling & Factory Carcass Dispatch', percentage: 40, amount: 1368000, dueDate: '2026-12-08', status: 'IN_PROGRESS' },
+            { title: 'Hardware Fitting, Polish & Final Snag Closure', percentage: 30, amount: 1026000, dueDate: '2026-12-24', status: 'PENDING' }
+          ]
+        }
+      }
+    });
+  }
+
+  if (p2 && (await prisma.labourWorker.count()) === 0) {
+    const w1 = await prisma.labourWorker.create({
+      data: { workerCode: 'LBR-001', name: 'Ramesh Vishwakarma', phone: '+91 98450 31001', skillType: 'Carpenter', skillLevel: 'SKILLED', dailyWage: 1200, overtimeRate: 180, aadhaarLast4: '4821', vendorId: executionVendor.id, advanceBalance: 2000 }
+    });
+    const w2 = await prisma.labourWorker.create({
+      data: { workerCode: 'LBR-002', name: 'Salim Khan', phone: '+91 98450 31002', skillType: 'Modular Installer', skillLevel: 'SKILLED', dailyWage: 1150, overtimeRate: 170, aadhaarLast4: '7390', vendorId: executionVendor.id, advanceBalance: 0 }
+    });
+    const w3 = await prisma.labourWorker.create({
+      data: { workerCode: 'LBR-003', name: 'Manjunath Reddy', phone: '+91 98450 31003', skillType: 'Electrician', skillLevel: 'SKILLED', dailyWage: 1100, overtimeRate: 165, aadhaarLast4: '1954', vendorId: mepVendor.id, advanceBalance: 1500 }
+    });
+    const w4 = await prisma.labourWorker.create({
+      data: { workerCode: 'LBR-004', name: 'Babu Rao', phone: '+91 98450 31004', skillType: 'Painter', skillLevel: 'SEMI_SKILLED', dailyWage: 900, overtimeRate: 140, aadhaarLast4: '6012', vendorId: ceilingVendor.id, advanceBalance: 500 }
+    });
+    const w5 = await prisma.labourWorker.create({
+      data: { workerCode: 'LBR-005', name: 'Dinesh Kumar', phone: '+91 98450 31005', skillType: 'Helper', skillLevel: 'HELPER', dailyWage: 650, overtimeRate: 100, aadhaarLast4: '8834', advanceBalance: 0 }
+    });
+
+    await prisma.labourAssignment.createMany({
+      data: [
+        { workerId: w1.id, projectId: p2.id, roleOnSite: 'Master Kitchen Lead Carpenter', startDate: '2026-11-15', status: 'ACTIVE' },
+        { workerId: w2.id, projectId: p2.id, roleOnSite: 'Walk-in Closet Carcass Fitting', startDate: '2026-11-18', status: 'ACTIVE' },
+        { workerId: w3.id, projectId: p2.id, roleOnSite: 'Cove LED & Smart Switch Termination', startDate: '2026-11-20', status: 'ACTIVE' },
+        { workerId: w4.id, projectId: p1.id, roleOnSite: 'Ceiling Primer & Wall Putty Prep', startDate: '2026-11-28', status: 'ACTIVE' }
+      ]
+    });
+
+    await prisma.labourAttendance.createMany({
+      data: [
+        { workerId: w1.id, projectId: p2.id, attendanceDate: '2026-12-01', status: 'PRESENT', hoursWorked: 8, overtimeHours: 2, recordedBy: supervisor?.name || pm.name },
+        { workerId: w2.id, projectId: p2.id, attendanceDate: '2026-12-01', status: 'PRESENT', hoursWorked: 8, overtimeHours: 1, recordedBy: supervisor?.name || pm.name },
+        { workerId: w3.id, projectId: p2.id, attendanceDate: '2026-12-01', status: 'PRESENT', hoursWorked: 8, overtimeHours: 0, recordedBy: supervisor?.name || pm.name },
+        { workerId: w4.id, projectId: p1.id, attendanceDate: '2026-12-01', status: 'HALF_DAY', hoursWorked: 4, overtimeHours: 0, recordedBy: supervisor?.name || pm.name },
+        { workerId: w5.id, projectId: p2.id, attendanceDate: '2026-12-01', status: 'PRESENT', hoursWorked: 8, overtimeHours: 0, recordedBy: supervisor?.name || pm.name }
+      ]
+    });
+
+    await prisma.labourPayment.createMany({
+      data: [
+        { workerId: w1.id, projectId: p2.id, periodStart: '2026-11-15', periodEnd: '2026-11-30', daysWorked: 14, overtimeHours: 8, grossWage: 18240, advanceDeducted: 1000, netPaid: 17240, paymentType: 'WAGE', paymentMode: 'UPI', paidDate: '2026-11-30', notes: 'Fortnightly site payout settled.' },
+        { workerId: w2.id, projectId: p2.id, periodStart: '2026-11-15', periodEnd: '2026-11-30', daysWorked: 14, overtimeHours: 4, grossWage: 16780, advanceDeducted: 0, netPaid: 16780, paymentType: 'WAGE', paymentMode: 'Bank Transfer', paidDate: '2026-11-30' }
+      ]
+    });
+  }
+
+  if (p2 && (await prisma.siteDailyReport.count()) === 0) {
+    await prisma.siteDailyReport.createMany({
+      data: [
+        {
+          reportNumber: 'DPR-2026-094-012',
+          projectId: p2.id,
+          reportDate: '2026-12-01',
+          supervisorName: supervisor?.name || pm.name,
+          summary: 'Island kitchen carcass aligned & walk-in wardrobe loft framing 80% complete.',
+          workCompleted: 'Fixed Hafele drawer runners in kitchen base units; completed master bedroom sliding track alignment.',
+          workforceCount: 5,
+          weatherOrAccess: 'Clear site access; service elevator operational 9 AM - 6 PM',
+          issuesAndDelays: 'Awaiting 4 remaining Rehau High-Gloss Acrylic sheets for tall pantry unit.',
+          nextDayPlan: 'Complete pantry shutter installation and start LED profile testing.',
+          progressPct: 68
+        },
+        {
+          reportNumber: 'DPR-2026-101-004',
+          projectId: p1.id,
+          reportDate: '2026-12-01',
+          supervisorName: supervisor?.name || pm.name,
+          summary: 'Site marking & electrical conduit layout completed for Living and Master Suite.',
+          workCompleted: 'Chalk-line marking verified against V1 2D drawing; recessed wall boxes chased.',
+          workforceCount: 3,
+          weatherOrAccess: 'Society permit approved till Jan 15',
+          issuesAndDelays: 'None',
+          nextDayPlan: 'Pressure test concealed plumbing line before tile/putty.',
+          progressPct: 38
+        }
+      ]
+    });
+  }
+
+  if (p2 && (await prisma.qualityInspection.count()) === 0) {
+    await prisma.qualityInspection.createMany({
+      data: [
+        {
+          inspectionNumber: 'QC-2026-094-01',
+          projectId: p2.id,
+          stageName: 'Flooring & False Ceiling Framing Check',
+          inspectorName: pm.name,
+          inspectionDate: '2026-11-24',
+          score: 96,
+          status: 'PASSED',
+          checklistJson: [
+            { item: 'Marble joint epoxy levelness within 0.5mm', passed: true },
+            { item: 'Gyproc perimeter GI channel spacing 450mm c/c', passed: true },
+            { item: 'Concealed wire continuity & earthing resistance', passed: true }
+          ],
+          snagNotes: 'All spirit-level and electrical insulation tests cleared with 96% quality score.'
+        },
+        {
+          inspectionNumber: 'QC-2026-094-02',
+          projectId: p2.id,
+          stageName: 'Kitchen Carcass Plumb & Edge-Banding Audit',
+          inspectorName: supervisor?.name || pm.name,
+          inspectionDate: '2026-12-01',
+          score: 88,
+          status: 'RECTIFICATION_REQUIRED',
+          checklistJson: [
+            { item: 'Base cabinet spirit level tolerance', passed: true },
+            { item: '2mm PVC edge-banding finish on sink unit', passed: false },
+            { item: 'Soft-close hinge alignment', passed: true }
+          ],
+          snagNotes: 'Re-seal bottom edge-band near dishwasher cutout before quartz placement.'
+        }
+      ]
+    });
+  }
+
+  if (p1 && (await prisma.purchaseRequest.count()) === 0) {
+    await prisma.purchaseRequest.createMany({
+      data: [
+        {
+          prNumber: 'PR-2026-101-01',
+          projectId: p1.id,
+          requestedBy: designer.name,
+          supplierId: timberSupplier.id,
+          items: [
+            { sku: 'ACR-GLS-03', name: 'Rehau High-Gloss Acrylic Kitchen Shutter Sheet', qty: 18, unit: 'sheet', estRate: 3100 }
+          ],
+          estimatedTotal: 55800,
+          neededByDate: '2026-12-10',
+          priority: 'HIGH',
+          status: 'APPROVED',
+          approvedBy: procurementMgr?.name || admin.name,
+          notes: 'Replenish acrylic stock below min threshold (16/20) + reserve 12 sheets for Prestige 2BHK.'
+        },
+        {
+          prNumber: 'PR-2026-094-05',
+          projectId: p2.id,
+          requestedBy: supervisor?.name || pm.name,
+          supplierId: vendors.find((v) => v.name.includes('Lumina'))?.id || timberSupplier.id,
+          items: [
+            { sku: 'LGT-PRF-02', name: 'Recessed 24V Linear LED Cove Profile Strip', qty: 45, unit: 'meter', estRate: 310 }
+          ],
+          estimatedTotal: 13950,
+          neededByDate: '2026-12-07',
+          priority: 'MEDIUM',
+          status: 'PENDING',
+          notes: 'Additional cove length for master walk-in wardrobe.'
+        }
+      ]
+    });
+  }
+
+  const receivedPo = await prisma.purchaseOrder.findFirst({ where: { status: 'RECEIVED' } });
+  if (receivedPo && (await prisma.goodsReceiptNote.count()) === 0) {
+    await prisma.goodsReceiptNote.create({
+      data: {
+        grnNumber: 'GRN-2026-401-01',
+        purchaseOrderId: receivedPo.id,
+        receivedBy: supervisor?.name || pm.name,
+        receivedDate: '2026-11-18',
+        itemsReceived: receivedPo.items,
+        qualityStatus: 'ACCEPTED',
+        notes: 'All 65 BWP sheets & 70 laminate sheets inspected with zero moisture damage.'
+      }
+    });
+  }
+
+  if ((await prisma.inventoryTransaction.count()) === 0 && materials.length > 0) {
+    await prisma.inventoryTransaction.createMany({
+      data: [
+        { materialId: materials[0].id, projectId: p2?.id || null, txType: 'INWARD_GRN', quantity: 65, balanceAfter: materials[0].stockQty, referenceNo: 'GRN-2026-401-01', notes: 'Received against PO-2026-401', createdBy: procurementMgr?.name || admin.name },
+        { materialId: materials[0].id, projectId: p2?.id || null, txType: 'ISSUE_TO_SITE', quantity: -42, balanceAfter: materials[0].stockQty, referenceNo: 'ISS-2026-094-01', notes: 'Issued for Villa Walk-in & Kitchen carcass', createdBy: supervisor?.name || pm.name }
+      ]
+    });
+
+    if (p2) {
+      await prisma.materialIssue.create({
+        data: {
+          issueNumber: 'ISS-2026-094-01',
+          projectId: p2.id,
+          materialId: materials[0].id,
+          quantity: 42,
+          issuedTo: 'Ramesh Vishwakarma (Buildcraft)',
+          issueDate: '2026-11-20',
+          purpose: 'Walk-in Closet & Island Kitchen Carcass Fabrication',
+          returnedQty: 2,
+          wastageQty: 1.5
+        }
+      });
+    }
+  }
+
+  if (p2 && (await prisma.vendorPayment.count()) === 0) {
+    await prisma.vendorPayment.createMany({
+      data: [
+        {
+          paymentNumber: 'VP-2026-001',
+          vendorId: timberSupplier.id,
+          projectId: p2.id,
+          referenceType: 'PURCHASE_ORDER',
+          referenceId: 'PO-2026-401',
+          amount: 220250,
+          paymentMode: 'NEFT',
+          transactionRef: 'UTR202611209901',
+          paymentDate: '2026-11-20',
+          status: 'PAID',
+          notes: 'Settled supplier invoice for BWP Plywood & Merino Laminates.'
+        },
+        {
+          paymentNumber: 'VP-2026-002',
+          vendorId: executionVendor.id,
+          projectId: p2.id,
+          referenceType: 'WORK_ORDER',
+          referenceId: 'WO-2026-094-01',
+          amount: 380000,
+          paymentMode: 'RTGS',
+          transactionRef: 'UTR202611254412',
+          paymentDate: '2026-11-25',
+          status: 'PAID',
+          notes: 'Milestone 1 carpentry mobilization & ceiling execution payout.'
+        }
+      ]
+    });
+  }
+
+  if (p2 && (await prisma.projectChangeOrder.count()) === 0) {
+    await prisma.projectChangeOrder.create({
+      data: {
+        changeNumber: 'CO-2026-094-01',
+        projectId: p2.id,
+        title: 'Add Motorised Curtain Pelmet & Lutron Dimmer Scenes in Living Atrium',
+        description: 'Client requested Somfy motorised drape tracks integrated into double-height cove ceiling.',
+        costDelta: 84000,
+        timelineDeltaDays: 4,
+        status: 'APPROVED',
+        requestedBy: priya.name,
+        approvedBy: admin.name
+      }
+    });
+  }
+
+  console.log('Aura Interiors Enterprise ERP database seeded completely!');
 }
 
 export async function seedIfEmpty() {

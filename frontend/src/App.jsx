@@ -19,9 +19,17 @@ import RequirementWizardPage from './pages/RequirementWizardPage';
 import CustomersPage from './pages/CustomersPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import AIAssistantPage from './pages/AIAssistantPage';
+import { LeadsCrmPage, FollowUpsPage, SiteVisitsPage } from './pages/CrmPages';
+import WorkOrdersPage from './pages/WorkOrdersPage';
+import { VendorsPage, SuppliersPage } from './pages/PartnersPage';
+import { LabourWorkersPage, AttendancePage, LabourAllocationPage, WageManagementPage } from './pages/LabourPage';
+import { DesignApprovalsPage, DailyReportsPage, QualitySafetyPage, WorkExecutionPage } from './pages/SiteOperationsPage';
+import { PurchaseRequestsPage, GoodsReceiptNotesPage, InventoryTransactionsPage } from './pages/ProcurementSuitePage';
+import FinanceSuitePage from './pages/FinanceSuitePage';
+import ReportsPage from './pages/ReportsPage';
+import EmployeesPage from './pages/EmployeesPage';
 import {
   PropertiesPage,
-  LeadsCrmPage,
   ProcurementPage,
   FinancePage,
   ExecutionTasksPage,
@@ -147,11 +155,16 @@ export default function App() {
 
   const getLandingNavForRole = (role) => {
     switch (role) {
+      case 'SALES_EXECUTIVE': return 'Leads';
       case 'DESIGNER': return '2D Designer';
       case 'PROJECT_MANAGER': return 'Project Tracking';
+      case 'SITE_SUPERVISOR': return 'Daily Site Reports';
       case 'ESTIMATOR': return 'BOQ & BOM';
+      case 'FINANCE_MANAGER':
       case 'FINANCE': return 'Payments';
-      case 'PROCUREMENT': return 'Procurement';
+      case 'PROCUREMENT_MANAGER':
+      case 'PROCUREMENT': return 'Purchase Requests';
+      case 'LABOUR_MANAGER': return 'Labour Management';
       default: return 'Overview';
     }
   };
@@ -346,11 +359,31 @@ export default function App() {
           )}
 
           {activeNav === 'Proposals' && (
-            <ProposalsPage project={currentFull} proposals={currentFull?.proposals || []} estimates={currentFull?.estimates || []} user={user} api={api} onRefresh={loadWorkspace} notify={notify} />
+            <ProposalsPage project={currentFull} projects={data.projects} proposals={currentFull?.proposals || []} estimates={currentFull?.estimates || []} user={user} api={api} onRefresh={loadWorkspace} notify={notify} onNavigate={setActiveNav} />
+          )}
+
+          {activeNav === 'Work Orders' && (
+            <WorkOrdersPage projects={data.projects} user={user} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {activeNav === 'Design Approvals' && (
+            <DesignApprovalsPage user={user} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {activeNav === 'Daily Site Reports' && (
+            <DailyReportsPage projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
           )}
 
           {activeNav === 'Project Tracking' && (
             <ExecutionTasksPage project={currentFull} tasks={currentFull?.tasks || []} user={user} api={api} onRefresh={loadWorkspace} notify={notify} />
+          )}
+
+          {activeNav === 'Work Execution' && !isCustomer && (
+            <WorkExecutionPage projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {activeNav === 'Quality & Safety' && !isCustomer && (
+            <QualitySafetyPage projects={data.projects} api={api} notify={notify} />
           )}
 
           {activeNav === 'Documents' && (
@@ -358,7 +391,13 @@ export default function App() {
           )}
 
           {activeNav === 'Payments' && (
-            <FinancePage user={user} projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
+            isCustomer
+              ? <FinancePage user={user} projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
+              : <FinanceSuitePage initialSection="Customer Payments" projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {['Supplier Payments', 'Vendor Payments', 'Labour Payments', 'Expenses'].includes(activeNav) && !isCustomer && (
+            <FinanceSuitePage initialSection={activeNav} projects={data.projects} api={api} notify={notify} onRefresh={loadWorkspace} />
           )}
 
           {activeNav === 'Support' && (
@@ -373,6 +412,14 @@ export default function App() {
             <LeadsCrmPage api={api} notify={notify} onRefresh={loadWorkspace} />
           )}
 
+          {activeNav === 'Follow-ups' && !isCustomer && (
+            <FollowUpsPage api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Site Visits' && !isCustomer && (
+            <SiteVisitsPage projects={data.projects} api={api} notify={notify} />
+          )}
+
           {activeNav === 'Customers' && !isCustomer && (
             <CustomersPage
               customers={customers}
@@ -384,12 +431,56 @@ export default function App() {
             />
           )}
 
+          {activeNav === 'Suppliers' && !isCustomer && (
+            <SuppliersPage projects={data.projects} api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Vendors' && !isCustomer && (
+            <VendorsPage projects={data.projects} api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Purchase Requests' && !isCustomer && (
+            <PurchaseRequestsPage projects={data.projects} materials={materials} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
           {activeNav === 'Procurement' && !isCustomer && (
             <ProcurementPage projects={data.projects} materials={materials} api={api} notify={notify} onRefresh={loadWorkspace} />
           )}
 
+          {activeNav === 'Goods Receipt Notes' && !isCustomer && (
+            <GoodsReceiptNotesPage api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {activeNav === 'Inventory' && !isCustomer && (
+            <InventoryTransactionsPage projects={data.projects} materials={materials} api={api} notify={notify} onRefresh={loadWorkspace} />
+          )}
+
+          {activeNav === 'Labour Management' && !isCustomer && (
+            <LabourWorkersPage api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Attendance' && !isCustomer && (
+            <AttendancePage projects={data.projects} api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Labour Allocation' && !isCustomer && (
+            <LabourAllocationPage projects={data.projects} api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Wage Management' && !isCustomer && (
+            <WageManagementPage projects={data.projects} api={api} notify={notify} />
+          )}
+
           {activeNav === 'Analytics' && !isCustomer && (
             <AnalyticsPage data={data} />
+          )}
+
+          {activeNav === 'Reports' && !isCustomer && (
+            <ReportsPage api={api} notify={notify} />
+          )}
+
+          {activeNav === 'Employees' && !isCustomer && (
+            <EmployeesPage api={api} notify={notify} />
           )}
 
           {activeNav === 'Users & Roles' && !isCustomer && (

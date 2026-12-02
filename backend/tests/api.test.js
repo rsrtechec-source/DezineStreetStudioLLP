@@ -154,4 +154,224 @@ test('INTERIO360 Security, Isolation, Estimation, Proposal & Payment Suite', asy
     }, custAToken);
     assert.equal(conflict.status, 409);
   });
+
+  await t.test('8. Strict customer isolation blocks internal vendor, supplier, labour, PR & finance APIs', async () => {
+    const blockedEndpoints = [
+      '/api/partners/vendors',
+      '/api/partners/suppliers',
+      '/api/labour/workers',
+      '/api/labour/attendance',
+      '/api/labour/payments',
+      '/api/inventory/purchase-requests',
+      '/api/inventory/grn',
+      '/api/inventory/transactions',
+      '/api/finance/summary',
+      '/api/reports/overview',
+      '/api/employees'
+    ];
+    for (const ep of blockedEndpoints) {
+      const r = await req(ep, {}, custAToken);
+      assert.equal(r.status, 403, `Expected 403 for customer accessing ${ep}, got ${r.status}`);
+    }
+  });
+
+  await t.test('9. New RBAC roles can authenticate on Admin portal', async () => {
+    for (const email of ['sales@example.com', 'supervisor@example.com', 'procurement@example.com', 'labour@example.com']) {
+      const res = await req('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password: 'Password123!', portal: 'admin' })
+      });
+      assert.equal(res.status, 200, `Login failed for ${email}`);
+      assert.ok(res.body.token);
+    }
+  });
+
+  await t.test('10. CRM Lead -> Duplicate Check -> Activity -> Site Visit -> Conversion workflow', async () => {
+    const uniq = Date.now();
+    const email = `e2e.client.${uniq}@example.com`;
+    const created = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'E2E Turnkey Client', email, phone: `98${String(uniq).slice(-8)}`, city: 'Bengaluru', areaSqft: 1800, budget: 2100000 })
+    }, adminToken);
+    assert.equal(created.status, 201);
+    const leadId = created.body.id;
+
+    // Duplicate email rejected with 409
+    const dup = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Dup Client', email })
+    }, adminToken);
+    assert.equal(dup.status, 409);
+
+    // Log Follow-Up
+    const act = await req(`/api/crm/leads/${leadId}/activities`, {
+      method: 'POST',
+      body: JSON.stringify({ activityType: 'CALL', subject: 'Requirement Call', nextFollowUpDate: '2026-12-10' })
+    }, adminToken);
+    assert.equal(act.status, 201);
+
+    // Schedule & Complete Site Visit
+    const sv = await req('/api/crm/site-visits', {
+      method: 'POST',
+      body: JSON.stringify({ leadId, scheduledAt: '2026-12-06 11:00', address: 'Indiranagar 100ft Rd' })
+    }, adminToken);
+    assert.equal(sv.status, 201);
+
+    const svDone = await req(`/api/crm/site-visits/${sv.body.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'COMPLETED', measurementsJson: { livingFt: '20x15x10' } })
+    }, adminToken);
+    assert.equal(svDone.status, 200);
+    assert.equal(svDone.body.status, 'COMPLETED');
+
+    // Convert Lead -> Customer + Property + Project
+    const conv = await req(`/api/leads/${leadId}/convert`, { method: 'POST' }, adminToken);
+    assert.equal(conv.status, 200);
+    assert.ok(conv.body.project.id);
+    assert.equal(conv.body.lead.stage, 'CONVERTED');
+  });
+
+  await t.test('11. GST Quotation -> Acceptance -> Immutability -> Work Order Generation', async () => {
+    const custProjs = await req('/api/projects', {}, custAToken);
+    const projectId = custProjs.body[0].id;
+
+    const qtn = await req('/api/quotations', {
+      method: 'POST',
+      body: JSON.stringify({
+        projectId,
+        title: `Automated QA Quotation ${Date.now()}`,
+        cgstPct: 9,
+        sgstPct: 9,
+        lineItems: [{ itemName: 'Modular Wardrobe', room: 'Bedroom', unit: 'sqft', qty: 100, rate: 2000 }],
+        status: 'SENT'
+      })
+    }, adminToken);
+    assert.equal(qtn.status, 201);
+    assert.equal(qtn.body.gstAmount, 36000);
+    assert.equal(qtn.body.amount, 236000);
+
+    // Accept Quotation as Customer
+    const acc = await req(`/api/quotations/${qtn.body.id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'ACCEPTED', customerComment: 'Approved via E2E QA' })
+    }, custAToken);
+    assert.equal(acc.status, 200);
+    assert.equal(acc.body.status, 'ACCEPTED');
+
+    // Immutability check -> 409
+    const mut = await req(`/api/quotations/${qtn.body.id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'REJECTED' })
+    }, adminToken);
+    assert.equal(mut.status, 409);
+
+    // Convert to Work Order
+    const wo = await req(`/api/work-orders/from-proposal/${qtn.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({})
+    }, adminToken);
+    assert.equal(wo.status, 201);
+    assert.ok(wo.body.workOrderNumber.startsWith('WO-'));
+
+    // Customer can view customerVisible work orders cleanly
+    const custWos = await req('/api/work-orders', {}, custAToken);
+    assert.equal(custWos.status, 200);
+    assert.ok(custWos.body.some((w) => w.id === wo.body.id));
+    assert.equal(custWos.body.find((w) => w.id === wo.body.id).vendor, undefined);
+  });
+
+  await t.test('12. Procurement PR -> PO -> GRN -> Issue -> Negative Stock Guard', async () => {
+    const [projs, suppliers, materials] = await Promise.all([
+      req('/api/projects', {}, adminToken),
+      req('/api/partners/suppliers', {}, adminToken),
+      req('/api/materials', {}, adminToken)
+    ]);
+    const mat = materials.body[0];
+    const startStock = mat.stockQty;
+
+    const pr = await req('/api/inventory/purchase-requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        projectId: projs.body[0].id,
+        supplierId: suppliers.body[0].id,
+        items: [{ sku: mat.sku, name: mat.name, qty: 10, unit: mat.unit, estRate: mat.costPrice }]
+      })
+    }, adminToken);
+    assert.equal(pr.status, 201);
+
+    const po = await req(`/api/inventory/purchase-requests/${pr.body.id}/convert-po`, {
+      method: 'POST',
+      body: JSON.stringify({ vendorId: suppliers.body[0].id })
+    }, adminToken);
+    assert.equal(po.status, 201);
+
+    const grn = await req('/api/inventory/grn', {
+      method: 'POST',
+      body: JSON.stringify({ purchaseOrderId: po.body.id, qualityStatus: 'ACCEPTED' })
+    }, adminToken);
+    assert.equal(grn.status, 201);
+
+    // Verify stock incremented by 10
+    const matsAfterGrn = await req('/api/materials', {}, adminToken);
+    const updatedMat = matsAfterGrn.body.find((m) => m.id === mat.id);
+    assert.equal(updatedMat.stockQty, startStock + 10);
+
+    // Issue excessive stock -> must fail with 409 (negative stock protection)
+    const badIssue = await req('/api/inventory/issue', {
+      method: 'POST',
+      body: JSON.stringify({ projectId: projs.body[0].id, materialId: mat.id, quantity: 999999, issuedTo: 'Site Team' })
+    }, adminToken);
+    assert.equal(badIssue.status, 409);
+
+    // Valid issue of 5
+    const goodIssue = await req('/api/inventory/issue', {
+      method: 'POST',
+      body: JSON.stringify({ projectId: projs.body[0].id, materialId: mat.id, quantity: 5, issuedTo: 'Site Team' })
+    }, adminToken);
+    assert.equal(goodIssue.status, 201);
+  });
+
+  await t.test('13. Labour Attendance, Allocation, Advance & Wage Settlement', async () => {
+    const workers = await req('/api/labour/workers', {}, adminToken);
+    const w = workers.body[0];
+
+    const adv = await req('/api/labour/payments', {
+      method: 'POST',
+      body: JSON.stringify({ workerId: w.id, paymentType: 'ADVANCE', advanceAmount: 500 })
+    }, adminToken);
+    assert.equal(adv.status, 201);
+
+    const wage = await req('/api/labour/payments', {
+      method: 'POST',
+      body: JSON.stringify({ workerId: w.id, paymentType: 'WAGE', daysWorked: 2, overtimeHours: 0, advanceDeducted: 500 })
+    }, adminToken);
+    assert.equal(wage.status, 201);
+    assert.equal(wage.body.netPaid, w.dailyWage * 2 - 500);
+  });
+
+  await t.test('14. DPR, Quality Check, Handover Readiness & Management Reports return live DB data', async () => {
+    const projs = await req('/api/projects', {}, adminToken);
+    const pId = projs.body[0].id;
+
+    const dpr = await req('/api/execution/daily-reports', {
+      method: 'POST',
+      body: JSON.stringify({ projectId: pId, summary: 'E2E Site Check', workCompleted: 'Hardware alignment completed', workforceCount: 4 })
+    }, adminToken);
+    assert.equal(dpr.status, 201);
+
+    const qc = await req('/api/execution/quality-checks', {
+      method: 'POST',
+      body: JSON.stringify({ projectId: pId, stageName: 'E2E Final Plumb Check', score: 97, status: 'PASSED' })
+    }, adminToken);
+    assert.equal(qc.status, 201);
+
+    const handover = await req(`/api/execution/handover/${pId}`, {}, adminToken);
+    assert.equal(handover.status, 200);
+    assert.ok(handover.body.checklist);
+
+    const reports = await req('/api/reports/overview', {}, adminToken);
+    assert.equal(reports.status, 200);
+    assert.ok(reports.body.leadConversionReport.totalLeads >= 3);
+    assert.ok(reports.body.projectProfitabilityReport.length >= 3);
+  });
 });

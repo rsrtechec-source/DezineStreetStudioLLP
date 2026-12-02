@@ -1,0 +1,32 @@
+import { PrismaClient } from '@prisma/client';
+
+export const prisma = new PrismaClient();
+
+export const STAFF_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'SALES_EXECUTIVE',
+  'DESIGNER',
+  'ESTIMATOR',
+  'PROJECT_MANAGER',
+  'SITE_SUPERVISOR',
+  'PROCUREMENT_MANAGER',
+  'PROCUREMENT',
+  'FINANCE_MANAGER',
+  'FINANCE',
+  'LABOUR_MANAGER'
+];
+
+export const CRM_ROLES = ['SUPER_ADMIN', 'ADMIN', 'SALES_EXECUTIVE', 'PROJECT_MANAGER', 'DESIGNER'];
+export const QUOTATION_ROLES = ['SUPER_ADMIN', 'ADMIN', 'SALES_EXECUTIVE', 'DESIGNER', 'ESTIMATOR', 'PROJECT_MANAGER', 'FINANCE_MANAGER', 'FINANCE'];
+export const WORK_ORDER_ROLES = ['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'ESTIMATOR', 'SITE_SUPERVISOR'];
+export const PROCUREMENT_ROLES = ['SUPER_ADMIN', 'ADMIN', 'PROCUREMENT_MANAGER', 'PROCUREMENT', 'PROJECT_MANAGER'];
+export const WORKFORCE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'LABOUR_MANAGER', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'FINANCE_MANAGER', 'FINANCE'];
+export const EXECUTION_ROLES = ['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'SITE_SUPERVISOR', 'DESIGNER', 'CONTRACTOR'];
+export const FINANCE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER', 'FINANCE'];
+
+export function makeDocNumber(prefix) {
+  const yr = new Date().getFullYear();
+  const rnd = Math.floor(1000 + Math.random() * 8999);
+  return `${prefix}-${yr}-${rnd}`;
+}
