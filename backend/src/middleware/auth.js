@@ -1,14 +1,23 @@
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
+
+export const JWT_SECRET =
+  process.env.JWT_SECRET ||
+  (() => {
+    const generated = crypto.randomBytes(32).toString('hex');
+    console.warn('[auth] JWT_SECRET not set in env; using ephemeral runtime secret.');
+    return generated;
+  })();
 
 export function auth(requiredRoles = []) {
   return async (req, res, next) => {
     try {
       const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
       if (!token) return res.status(401).json({ message: 'Authentication required' });
-      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      const payload = jwt.verify(token, JWT_SECRET);
       const user = await prisma.user.findUnique({
         where: { id: payload.sub },
         select: { id: true, name: true, email: true, role: true, status: true, phone: true, city: true, company: true }
@@ -17,7 +26,6 @@ export function auth(requiredRoles = []) {
         return res.status(401).json({ message: 'Invalid or deactivated session' });
       }
       if (requiredRoles.length && !requiredRoles.includes(user.role)) {
-        // SUPER_ADMIN inherits ADMIN privileges automatically
         if (!(user.role === 'SUPER_ADMIN' && requiredRoles.includes('ADMIN'))) {
           return res.status(403).json({ message: 'Insufficient permissions for this action' });
         }

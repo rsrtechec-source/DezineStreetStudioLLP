@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { PageHeader, StatusBadge, formatINR } from '../components/UI';
 
+const API_BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:4000' : '');
+
 // ── 1. PROPERTIES PAGE ─────────────────────────────────────────────────────────
 export function PropertiesPage({ properties = [], customers = [], user, api, onRefresh, notify }) {
   const [showAdd, setShowAdd] = useState(false);
@@ -690,7 +692,7 @@ export function DocumentsPage({ project, documents = [], api, onRefresh, notify 
             <h4 style={{ margin: '10px 0 4px', fontSize: 14.5 }}>{d.title}</h4>
             <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>v{d.version} · {d.fileType} · By {d.uploadedBy}</div>
             {d.fileUrl?.startsWith('/uploads/') && (
-              <a href={`http://localhost:4000${d.fileUrl}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }}>
+              <a href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }}>
                 Open / Download
               </a>
             )}

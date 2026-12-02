@@ -1,10 +1,11 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { pathToFileURL } from 'url';
 
 const prisma = new PrismaClient();
 
-async function main() {
+export async function seedDatabase() {
   const passwordHash = await bcrypt.hash('Password123!', 12);
 
   // 1. Seed Users across Customer & Admin/Staff Roles
@@ -517,12 +518,22 @@ async function main() {
     ]
   });
 
-  console.log('INTERIO360 database seeded completely!');
+  console.log('Aura Interiors database seeded completely!');
 }
 
-main()
-  .then(() => prisma.$disconnect())
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  });
+export async function seedIfEmpty() {
+  const count = await prisma.user.count();
+  if (count === 0) {
+    console.log('[seed] Empty database detected; running initial seed...');
+    await seedDatabase();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  seedDatabase()
+    .then(() => prisma.$disconnect())
+    .catch((e) => {
+      console.error(e);
+      process.exit(1);
+    });
+}

@@ -10,18 +10,20 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { auth, recordAudit, accessibleProject } from './middleware/auth.js';
+import { auth, JWT_SECRET, recordAudit, accessibleProject } from './middleware/auth.js';
 import { generateProjectEstimation } from './services/estimationEngine.js';
+import { seedIfEmpty } from '../prisma/seed.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, '..', 'uploads');
+const frontendDistDir = path.join(__dirname, '..', '..', 'frontend', 'dist');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
 const app = express();
 const prisma = new PrismaClient();
 
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(',') || true }));
 app.use(express.json({ limit: '15mb' }));
 app.use(morgan('dev'));
@@ -114,7 +116,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   const expiresIn = parsed.data.rememberMe ? '7d' : '24h';
-  const token = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn });
+  const token = jwt.sign({ sub: user.id, role: user.role }, JWT_SECRET, { expiresIn });
   await recordAudit(user.id, 'USER_LOGIN', 'User', user.id, `${user.role} signed in (${parsed.data.portal || 'direct'})`);
   res.json({ token, user: safeUser(user) });
 });
@@ -198,7 +200,7 @@ app.post('/api/auth/register', async (req, res) => {
     }
   });
 
-  const token = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '24h' });
+  const token = jwt.sign({ sub: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
   await recordAudit(user.id, 'CUSTOMER_REGISTERED', 'User', user.id, 'Self-registered via Customer Portal');
   res.status(201).json({ token, user: safeUser(user) });
 });
@@ -1345,6 +1347,16 @@ Clearly mark AI cost/quantity estimates as advisory suggestions subject to BOQ e
   res.json({ reply, provider: 'aura-interiors-context-engine', model: 'architectural-v3' });
 });
 
+if (fs.existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path === '/health') {
+      return next();
+    }
+    res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+}
+
 app.use((err, _req, res, _next) => {
   console.error('Unhandled API Error:', err);
   res.status(err.status || 500).json({ message: err.message || 'Internal server error' });
@@ -1355,4 +1367,8 @@ process.on('unhandledRejection', (err) => {
 });
 
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => console.log(`INTERIO360 API running on http://localhost:${PORT}`));
+seedIfEmpty()
+  .catch((err) => console.error('Initial seed warning:', err.message))
+  .finally(() => {
+    app.listen(PORT, () => console.log(`Aura Interiors API running on http://localhost:${PORT}`));
+  });
