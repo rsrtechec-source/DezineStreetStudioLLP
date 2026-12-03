@@ -75,6 +75,46 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
     a.click();
   };
 
+  const downloadXlsx = async () => {
+    if (!project?.id) return;
+    setBusy(true);
+    try {
+      const token = localStorage.getItem('token');
+      const base = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:4000' : '');
+      const res = await fetch(`${base}/api/projects/${project.id}/export/excel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Excel export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `DEZINE_STREET_${project.projectNumber || 'Project'}_Workbook.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('12-Sheet Microsoft Excel (.xlsx) workbook downloaded!');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createPrFromBom = async () => {
+    if (!project?.id) return;
+    setBusy(true);
+    try {
+      await api(`/api/projects/${project.id}/bom/generate`, { method: 'POST', body: JSON.stringify({}) });
+      const pr = await api(`/api/projects/${project.id}/bom/create-pr`, { method: 'POST', body: JSON.stringify({}) });
+      notify(`Purchase Request ${pr.prNumber} raised from BOM shortfall!`);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const boqRows = (editingBoq || activeEst?.boq || []).filter(
     (r) =>
       !search ||
@@ -98,10 +138,20 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
         subtitle={project ? `Measurement-driven quantities for ${project.name} (${project.rooms?.length || 0} rooms)` : 'Select a project'}
         actions={
           <>
+            {isStaff && project && (
+              <>
+                <button className="btn btn-gradient btn-sm no-print" onClick={downloadXlsx} disabled={busy}>
+                  <FileSpreadsheet size={14} /> Export 12-Sheet XLSX
+                </button>
+                <button className="btn btn-secondary btn-sm no-print" onClick={createPrFromBom} disabled={busy}>
+                  <Layers size={14} /> BOM → Raise PR
+                </button>
+              </>
+            )}
             {activeEst && (
               <>
                 <button className="btn btn-secondary btn-sm no-print" onClick={() => exportCsv(viewTab === 'BOM' ? 'BOM' : 'BOQ')}>
-                  <Download size={14} /> Export Excel (CSV)
+                  <Download size={14} /> Export CSV
                 </button>
                 <button className="btn btn-secondary btn-sm no-print" onClick={() => window.print()}>
                   <Printer size={14} /> Print / PDF

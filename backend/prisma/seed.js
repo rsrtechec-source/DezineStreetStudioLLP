@@ -992,7 +992,49 @@ export async function seedDatabase() {
     });
   }
 
-  console.log('Aura Interiors Enterprise ERP database seeded completely!');
+  // 11. Labour Rate Cards & Material PBR Texture Profiles
+  const rateCards = [
+    { trade: 'Carpenter', skillLevel: 'SKILLED', dailyRate: 1200, overtimeRate: 180, unitOutput: '18 sqft/day' },
+    { trade: 'Modular Installer', skillLevel: 'SKILLED', dailyRate: 1150, overtimeRate: 170, unitOutput: '22 sqft/day' },
+    { trade: 'Electrician', skillLevel: 'SKILLED', dailyRate: 1100, overtimeRate: 165, unitOutput: '12 points/day' },
+    { trade: 'Plumber', skillLevel: 'SKILLED', dailyRate: 1100, overtimeRate: 165, unitOutput: '4 points/day' },
+    { trade: 'Painter', skillLevel: 'SEMI_SKILLED', dailyRate: 900, overtimeRate: 140, unitOutput: '180 sqft/day' },
+    { trade: 'Civil Mason', skillLevel: 'SKILLED', dailyRate: 1050, overtimeRate: 155, unitOutput: '80 sqft/day' },
+    { trade: 'Tile Installer', skillLevel: 'SKILLED', dailyRate: 1150, overtimeRate: 170, unitOutput: '90 sqft/day' },
+    { trade: 'Gypsum Installer', skillLevel: 'SKILLED', dailyRate: 1050, overtimeRate: 155, unitOutput: '110 sqft/day' },
+    { trade: 'Fabricator', skillLevel: 'SKILLED', dailyRate: 1150, overtimeRate: 170, unitOutput: '40 kg/day' },
+    { trade: 'Helper', skillLevel: 'HELPER', dailyRate: 650, overtimeRate: 100, unitOutput: 'Support' },
+    { trade: 'Supervisor', skillLevel: 'SKILLED', dailyRate: 1450, overtimeRate: 200, unitOutput: 'Site Ops' },
+    { trade: 'Site Cleaner', skillLevel: 'HELPER', dailyRate: 600, overtimeRate: 90, unitOutput: 'Snag Prep' }
+  ];
+  for (const rc of rateCards) {
+    await prisma.labourRateCard.upsert({ where: { trade: rc.trade }, update: rc, create: rc });
+  }
+
+  const textureByCategory = {
+    Plywood: { textureType: 'wood', finish: 'Marine BWP', thicknessMm: 18 },
+    HDHMR: { textureType: 'wood', finish: 'High Density Matte', thicknessMm: 18 },
+    Laminates: { textureType: 'laminate', finish: 'Anti-Fingerprint Matte', thicknessMm: 1 },
+    Veneers: { textureType: 'wood', finish: 'Natural Fluted Teak', thicknessMm: 0.5 },
+    Acrylic: { textureType: 'glass', finish: 'High Gloss Polymer', thicknessMm: 1.5 },
+    Marble: { textureType: 'marble', finish: 'Honed Italian Marble', thicknessMm: 18 },
+    Tiles: { textureType: 'tile', finish: 'Matte Porcelain', thicknessMm: 10 },
+    Paint: { textureType: 'paint', finish: 'Silk Emulsion', thicknessMm: 0.2 },
+    'False ceiling': { textureType: 'paint', finish: 'Gypsum Matte', thicknessMm: 12.5 },
+    'Kitchen accessories': { textureType: 'quartz', finish: 'Polished Quartz', thicknessMm: 20 },
+    Furniture: { textureType: 'fabric', finish: 'Belgian Boucle & Teak', thicknessMm: 25 },
+    Lighting: { textureType: 'metal', finish: 'Anodized Aluminium', thicknessMm: 12 },
+    Hinges: { textureType: 'metal', finish: 'Brushed Steel', thicknessMm: 2 },
+    Channels: { textureType: 'metal', finish: 'Anthracite Steel', thicknessMm: 2 },
+    Handles: { textureType: 'metal', finish: 'Brushed Bronze', thicknessMm: 4 },
+    'Electrical accessories': { textureType: 'metal', finish: 'Matte Charcoal', thicknessMm: 8 }
+  };
+  for (const m of materials) {
+    const prof = textureByCategory[m.category] || { textureType: 'laminate', finish: 'Matte', thicknessMm: 18 };
+    await prisma.material.update({ where: { id: m.id }, data: prof });
+  }
+
+  console.log('DEZINE STREET Enterprise ERP database seeded completely!');
 }
 
 export async function seedIfEmpty() {

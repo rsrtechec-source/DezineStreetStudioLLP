@@ -345,11 +345,11 @@ export default function App() {
           )}
 
           {activeNav === '2D Designer' && (
-            <DesignStudioPage activeProject={currentFull} initialMode="2D" api={api} notify={notify} />
+            <DesignStudioPage activeProject={currentFull} initialMode="2D" api={api} notify={notify} onNavigate={setActiveNav} />
           )}
 
           {activeNav === '3D Visualization' && (
-            <DesignStudioPage activeProject={currentFull} initialMode="3D" api={api} notify={notify} />
+            <DesignStudioPage activeProject={currentFull} initialMode="3D" api={api} notify={notify} onNavigate={setActiveNav} />
           )}
 
           {activeNav === 'Materials' && (

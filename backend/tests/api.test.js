@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
 
 const BASE = process.env.TEST_API_URL || 'http://localhost:4000';
 
@@ -373,5 +374,137 @@ test('INTERIO360 Security, Isolation, Estimation, Proposal & Payment Suite', asy
     assert.equal(reports.status, 200);
     assert.ok(reports.body.leadConversionReport.totalLeads >= 3);
     assert.ok(reports.body.projectProfitabilityReport.length >= 3);
+  });
+
+  await t.test('15. Material Rate History & 3D Component Material Assignment sync', async () => {
+    const [projs, mats] = await Promise.all([req('/api/projects', {}, adminToken), req('/api/materials', {}, adminToken)]);
+    const pId = projs.body[0].id;
+    const mat = mats.body[0];
+
+    const rateUpd = await req(`/api/materials/${mat.id}/update-rate`, {
+      method: 'POST',
+      body: JSON.stringify({ costPrice: mat.costPrice, unitPrice: mat.unitPrice, reason: 'QA rate history check' })
+    }, adminToken);
+    assert.equal(rateUpd.status, 200);
+
+    const hist = await req(`/api/materials/${mat.id}/rate-history`, {}, adminToken);
+    assert.equal(hist.status, 200);
+    assert.ok(hist.body.length >= 1);
+
+    const synced = await req(`/api/projects/${pId}/components/sync`, {
+      method: 'POST',
+      body: JSON.stringify({
+        items: [
+          { id: 'w-qa', type: 'wardrobe', name: 'Master Sliding Wardrobe', wFt: 8, dFt: 2, hFt: 7.5, materialId: mat.id },
+          { id: 'k-qa', type: 'kitchen', name: 'Island Kitchen Run', wFt: 10, dFt: 2.5, hFt: 3 }
+        ]
+      })
+    }, adminToken);
+    assert.equal(synced.status, 200);
+    assert.equal(synced.body.length, 2);
+
+    const chgMat = await req(`/api/components/${synced.body[1].id}/material`, {
+      method: 'PATCH',
+      body: JSON.stringify({ materialId: mat.id, finishName: 'Fluted Matte', thicknessMm: 18 })
+    }, adminToken);
+    assert.equal(chgMat.status, 200);
+  });
+
+  await t.test('16. Geometry Quantity Engine, BOM, BOQ Lock Immutability & BOM->PR', async () => {
+    const projs = await req('/api/projects', {}, adminToken);
+    const pId = projs.body[0].id;
+
+    const qty = await req(`/api/projects/${pId}/calculate-quantities`, { method: 'POST', body: JSON.stringify({}) }, adminToken);
+    assert.equal(qty.status, 200);
+    assert.ok(qty.body.bomRows.length > 5);
+    assert.ok(qty.body.boqRows.length > 3);
+    assert.ok(qty.body.summary.totalBoqWithGst > qty.body.summary.totalBoqSubTotal);
+
+    const bom = await req(`/api/projects/${pId}/bom/generate`, { method: 'POST', body: JSON.stringify({}) }, adminToken);
+    assert.equal(bom.status, 201);
+    assert.ok(bom.body.items.length > 5);
+
+    const boq = await req(`/api/projects/${pId}/boq/generate`, { method: 'POST', body: JSON.stringify({}) }, adminToken);
+    assert.equal(boq.status, 201);
+    const firstBoqId = boq.body.items[0].id;
+
+    const lock = await req(`/api/projects/${pId}/boq/lock`, { method: 'POST' }, adminToken);
+    assert.equal(lock.status, 200);
+    assert.ok(lock.body.lockedCount >= 1);
+
+    // Locked BOQ row cannot be edited -> 409
+    const editLocked = await req(`/api/boq/${firstBoqId}`, { method: 'PATCH', body: JSON.stringify({ matRate: 999 }) }, adminToken);
+    assert.equal(editLocked.status, 409);
+
+    // Raise PR from BOM
+    const pr = await req(`/api/projects/${pId}/bom/create-pr`, { method: 'POST', body: JSON.stringify({}) }, adminToken);
+    assert.equal(pr.status, 201);
+    assert.ok(pr.body.prNumber.startsWith('PR-'));
+  });
+
+  await t.test('17. Labour Requirements Plan, Estimate-vs-Actual Costing & Central Project Costing', async () => {
+    const projs = await req('/api/projects', {}, adminToken);
+    const pId = projs.body[0].id;
+
+    const lr = await req(`/api/labour/requirements/${pId}/generate`, { method: 'POST' }, adminToken);
+    assert.equal(lr.status, 201);
+    assert.ok(lr.body.length >= 2);
+
+    const cmp = await req(`/api/labour/cost-comparison/${pId}`, {}, adminToken);
+    assert.equal(cmp.status, 200);
+    assert.ok(cmp.body.estimatedTotal > 0);
+
+    const costing = await req(`/api/projects/${pId}/costing?gstType=CGST_SGST`, {}, adminToken);
+    assert.equal(costing.status, 200);
+    assert.equal(costing.body.estimated.cgstAmount + costing.body.estimated.sgstAmount, costing.body.estimated.gstAmount);
+
+    const rev = await req(`/api/projects/${pId}/costing/revisions`, { method: 'POST', body: JSON.stringify({ gstType: 'IGST' }) }, adminToken);
+    assert.equal(rev.status, 201);
+    assert.equal(rev.body.gstType, 'IGST');
+  });
+
+  await t.test('18. Genuine 12-Sheet Microsoft Excel (.xlsx) Workbook Generation & Formula Validation', async () => {
+    const projs = await req('/api/projects', {}, adminToken);
+    const pId = projs.body[0].id;
+
+    const res = await fetch(`${BASE}/api/projects/${pId}/export/excel`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get('content-type').includes('spreadsheetml.sheet'));
+
+    const arrBuf = await res.arrayBuffer();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(arrBuf);
+
+    const expectedSheets = [
+      'PROJECT SUMMARY', 'ROOM DETAILS', 'DESIGN SCHEDULE', 'MATERIAL MASTER',
+      'BOM', 'BOQ', 'LABOUR DETAILS', 'ATTENDANCE',
+      'LABOUR COST', 'PROCUREMENT', 'COST SUMMARY', 'CUSTOMER QUOTATION'
+    ];
+    assert.deepEqual(wb.worksheets.map((s) => s.name), expectedSheets);
+
+    // Verify real Excel formulas exist in COST SUMMARY and CUSTOMER QUOTATION
+    const costSummary = wb.getWorksheet('COST SUMMARY');
+    assert.equal(costSummary.getCell('C14').value.formula, 'SUM(C5:C13)');
+    assert.equal(costSummary.getCell('C16').value.formula, 'C14+C15');
+
+    const custQuote = wb.getWorksheet('CUSTOMER QUOTATION');
+    assert.equal(custQuote.getCell('E5').value.formula, "'COST SUMMARY'!C16");
+  });
+
+  await t.test('19. Unauthorized Excel/Costing export & Invalid Project ID edge cases', async () => {
+    const projs = await req('/api/projects', {}, custAToken);
+    const pId = projs.body[0].id;
+
+    const unauthExcel = await req(`/api/projects/${pId}/export/excel`, { method: 'POST' }, custAToken);
+    assert.equal(unauthExcel.status, 403);
+
+    const unauthCosting = await req(`/api/projects/${pId}/costing`, {}, custAToken);
+    assert.equal(unauthCosting.status, 403);
+
+    const badProj = await req('/api/projects/nonexistent-id-999/costing', {}, adminToken);
+    assert.equal(badProj.status, 404);
   });
 });

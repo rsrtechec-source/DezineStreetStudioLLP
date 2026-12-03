@@ -172,10 +172,17 @@ model Project {
   qualityChecks     QualityInspection[]
   changeOrders      ProjectChangeOrder[]
   labourAssignments LabourAssignment[]
-  purchaseRequests  PurchaseRequest[]
-  materialIssues    MaterialIssue[]
-  vendorPayments    VendorPayment[]
-  createdAt         DateTime            @default(now())
+  purchaseRequests   PurchaseRequest[]
+  materialIssues     MaterialIssue[]
+  vendorPayments     VendorPayment[]
+  designComponents   DesignComponent[]
+  bomItems           BOMItem[]
+  boqItems           BOQItem[]
+  labourRequirements LabourRequirement[]
+  labourWorkLogs     LabourWorkLog[]
+  costRevisions      CostRevision[]
+  excelExports       ExcelExportLog[]
+  createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
 
@@ -258,28 +265,39 @@ model Vendor {
 }
 
 model Material {
-  id             String                 @id @default(cuid())
-  name           String
-  category       String
-  brand          String                 @default("Studio Select")
-  description    String?
-  spec           String?
-  dimensions     String?
-  unit           String                 @default("sqft")
-  costPrice      Float                  @default(0)
-  unitPrice      Float
-  gstPct         Float                  @default(18)
-  sku            String?                @unique
-  stockQty       Float                  @default(100)
-  minStock       Float                  @default(20)
-  swatchColor    String                 @default("#B8A995")
-  status         String                 @default("ACTIVE")
-  supplierId     String?
-  supplier       Vendor?                @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  shortlists     ProjectMaterial[]
-  inventoryTxs   InventoryTransaction[]
-  materialIssues MaterialIssue[]
-  createdAt      DateTime               @default(now())
+  id                String                     @id @default(cuid())
+  name              String
+  category          String
+  brand             String                     @default("Studio Select")
+  description       String?
+  spec              String?
+  thicknessMm       Float                      @default(18)
+  dimensions        String?
+  finish            String                     @default("Matte")
+  colorName         String                     @default("Warm Ivory")
+  unit              String                     @default("sqft")
+  costPrice         Float                      @default(0)
+  unitPrice         Float
+  gstPct            Float                      @default(18)
+  sku               String?                    @unique
+  stockQty          Float                      @default(100)
+  minStock          Float                      @default(20)
+  swatchColor       String                     @default("#B8A995")
+  imageUrl          String?
+  textureType       String                     @default("laminate") // wood, marble, quartz, laminate, tile, fabric, metal, glass, paint
+  textureScale      Float                      @default(1.0)
+  wastagePct        Float                      @default(5)
+  status            String                     @default("ACTIVE")
+  supplierId        String?
+  supplier          Vendor?                    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  shortlists        ProjectMaterial[]
+  inventoryTxs      InventoryTransaction[]
+  materialIssues    MaterialIssue[]
+  finishes          MaterialFinish[]
+  rateHistory       MaterialRateHistory[]
+  designAssignments DesignMaterialAssignment[]
+  bomItems          BOMItem[]
+  createdAt         DateTime                   @default(now())
 }
 
 model ProjectMaterial {
@@ -312,6 +330,7 @@ model Estimate {
   bom           Json
   boq           Json
   notes         String?
+  items         EstimateItem[]
   createdAt     DateTime @default(now())
 }
 
@@ -572,6 +591,7 @@ model LabourWorker {
   attendance     LabourAttendance[]
   assignments    LabourAssignment[]
   payments       LabourPayment[]
+  workLogs       LabourWorkLog[]
   createdAt      DateTime           @default(now())
 }
 
@@ -731,4 +751,224 @@ model MaterialIssue {
   returnedQty Float    @default(0)
   wastageQty  Float    @default(0)
   createdAt   DateTime @default(now())
+}
+
+model DesignComponent {
+  id              String                     @id @default(cuid())
+  projectId       String
+  project         Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roomId          String?
+  roomName        String                     @default("Living Room")
+  componentKey    String
+  componentType   String                     // wardrobe, kitchen, sofa, bed, tv, table, ceiling, flooring, lighting, electrical, door, window
+  name            String
+  category        String                     @default("Carpentry")
+  lengthFt        Float                      @default(4)
+  widthFt         Float                      @default(2)
+  heightFt        Float                      @default(3)
+  thicknessMm     Float                      @default(18)
+  surfaceAreaSqft Float                      @default(0)
+  volumeCuft      Float                      @default(0)
+  piecesCount     Int                        @default(1)
+  wastagePct      Float                      @default(5)
+  materialId      String?
+  finishName      String?
+  posX            Float                      @default(0)
+  posY            Float                      @default(0)
+  rotationDeg     Float                      @default(0)
+  metadata        Json?
+  assignments     DesignMaterialAssignment[]
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  @@index([projectId])
+}
+
+model MaterialFinish {
+  id           String   @id @default(cuid())
+  materialId   String
+  material     Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  name         String   // Matte, High Gloss, Textured Suede, Fluted, Brushed
+  swatchColor  String   @default("#B8A995")
+  textureType  String   @default("laminate")
+  roughness    Float    @default(0.55)
+  metalness    Float    @default(0.05)
+  priceDelta   Float    @default(0)
+  createdAt    DateTime @default(now())
+}
+
+model MaterialRateHistory {
+  id           String   @id @default(cuid())
+  materialId   String
+  material     Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  oldCostPrice Float
+  newCostPrice Float
+  oldUnitPrice Float
+  newUnitPrice Float
+  changedBy    String?
+  reason       String?
+  effectiveAt  DateTime @default(now())
+}
+
+model DesignMaterialAssignment {
+  id                 String          @id @default(cuid())
+  componentId        String
+  component          DesignComponent @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  materialId         String
+  material           Material        @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  surfaceRole        String          @default("Primary") // Primary, Carcass, Shutter, Countertop, Hardware, Backing
+  quantityCalculated Float           @default(0)
+  unit               String          @default("sqft")
+  costRateSnapshot   Float           @default(0)
+  sellRateSnapshot   Float           @default(0)
+  totalCost          Float           @default(0)
+  createdAt          DateTime        @default(now())
+}
+
+model EstimateItem {
+  id         String   @id @default(cuid())
+  estimateId String
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  roomName   String
+  category   String
+  itemName   String
+  spec       String?
+  quantity   Float
+  unit       String
+  matRate    Float    @default(0)
+  labRate    Float    @default(0)
+  amount     Float    @default(0)
+}
+
+model BOMItem {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revision       Int       @default(1)
+  roomName       String    @default("General")
+  componentName  String    @default("Modular Unit")
+  category       String
+  materialId     String?
+  material       Material? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  sku            String?
+  materialName   String
+  brand          String?
+  spec           String?
+  thicknessMm    Float     @default(18)
+  dimensions     String?
+  baseQty        Float     @default(0)
+  wastagePct     Float     @default(5)
+  finalQty       Float     @default(0)
+  unit           String    @default("sqft")
+  costRate       Float     @default(0)
+  sellingRate    Float     @default(0)
+  totalCost      Float     @default(0)
+  supplierName   String?
+  availableStock Float     @default(0)
+  requiredBuyQty Float     @default(0)
+  isApproved     Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  @@index([projectId, revision])
+}
+
+model BOQItem {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revision      Int      @default(1)
+  itemNumber    Int      @default(1)
+  roomName      String   @default("General")
+  workCategory  String
+  description   String
+  spec          String?
+  quantity      Float    @default(0)
+  unit          String   @default("sqft")
+  matRate       Float    @default(0)
+  labRate       Float    @default(0)
+  equipRate     Float    @default(0)
+  transportRate Float    @default(0)
+  amount        Float    @default(0)
+  gstPct        Float    @default(18)
+  totalWithGst  Float    @default(0)
+  isLocked      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([projectId, revision])
+}
+
+model LabourRequirement {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  trade         String   // Carpenter, Electrician, Plumber, Painter, Tile Installer, Gypsum Installer, Helper
+  boqCategory   String?
+  plannedDays   Float    @default(1)
+  workersNeeded Int      @default(1)
+  estimatedRate Float    @default(1000)
+  estimatedCost Float    @default(0)
+  status        String   @default("PLANNED") // PLANNED, ALLOCATED, IN_PROGRESS, COMPLETED
+  createdAt     DateTime @default(now())
+}
+
+model LabourWorkLog {
+  id          String       @id @default(cuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workerId    String
+  worker      LabourWorker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  workDate    String
+  trade       String
+  taskSummary String
+  hoursWorked Float        @default(8)
+  outputQty   Float        @default(0)
+  outputUnit  String?
+  verifiedBy  String?
+  createdAt   DateTime     @default(now())
+}
+
+model LabourRateCard {
+  id           String   @id @default(cuid())
+  trade        String   @unique
+  skillLevel   String   @default("SKILLED")
+  dailyRate    Float
+  overtimeRate Float
+  unitOutput   String?
+  updatedAt    DateTime @updatedAt
+}
+
+model CostRevision {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revision        Int      @default(1)
+  materialCost    Float    @default(0)
+  labourCost      Float    @default(0)
+  equipmentCost   Float    @default(0)
+  transportCost   Float    @default(0)
+  designFee       Float    @default(0)
+  pmFee           Float    @default(0)
+  contractorCost  Float    @default(0)
+  otherDirectCost Float    @default(0)
+  overheadCost    Float    @default(0)
+  contingencyCost Float    @default(0)
+  discount        Float    @default(0)
+  taxableValue    Float    @default(0)
+  gstType         String   @default("CGST_SGST") // CGST_SGST, IGST
+  gstAmount       Float    @default(0)
+  finalValue      Float    @default(0)
+  notes           String?
+  createdBy       String?
+  createdAt       DateTime @default(now())
+}
+
+model ExcelExportLog {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  exportedBy String
+  fileName   String
+  sheets     Int      @default(12)
+  totalValue Float    @default(0)
+  createdAt  DateTime @default(now())
 }

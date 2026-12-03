@@ -1,8 +1,8 @@
-# INTERIO360 — AI-Powered Interior Design, Estimation & Construction ERP
+# DEZINE STREET STUDIO LLP — Enterprise Interior Design, 3D PBR, BOM/BOQ & Turnkey ERP
 
 **Tagline:** Design. Visualize. Estimate. Execute.
 
-INTERIO360 is a full-stack commercial interior design and turnkey construction ERP platform connecting homeowners, interior designers, estimators, project managers, procurement teams, and contractors on one unified PostgreSQL/Prisma + Express + React platform.
+DEZINE STREET is a full-stack enterprise interior design, 3D visualization, geometry quantity calculation, labour payroll, procurement, and turnkey construction ERP built with React 18 + Vite + Three.js, Node.js + Express + ExcelJS, and Prisma ORM (SQLite dev / PostgreSQL production).
 
 ---
 

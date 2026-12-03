@@ -19,6 +19,7 @@ import labourRoutes from './routes/labourRoutes.js';
 import executionRoutes from './routes/executionRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import financeReportRoutes from './routes/financeReportRoutes.js';
+import engineeringRoutes from './routes/engineeringRoutes.js';
 import { generateProjectEstimation } from './services/estimationEngine.js';
 import { seedIfEmpty } from '../prisma/seed.js';
 
@@ -1374,6 +1375,7 @@ app.use('/api/labour', labourRoutes);
 app.use('/api/execution', executionRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api', financeReportRoutes);
+app.use('/api', engineeringRoutes);
 
 if (fs.existsSync(frontendDistDir)) {
   app.use(express.static(frontendDistDir));
