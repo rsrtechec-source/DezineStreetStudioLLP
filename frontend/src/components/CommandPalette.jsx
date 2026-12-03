@@ -12,7 +12,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, projects =
     { label: 'Open 3D Visualization', icon: Compass, action: () => { onClose(); onNavigate('3D Visualization'); } },
     { label: 'View Materials Catalogue', icon: Layers, action: () => { onClose(); onNavigate('Materials'); } },
     { label: 'Open BOQ & BOM Estimation', icon: Calculator, action: () => { onClose(); onNavigate('BOQ & BOM'); } },
-    { label: 'Ask Aura Interiors AI Assistant', icon: Bot, action: () => { onClose(); onNavigate('AI Assistant'); } },
+    { label: 'Ask DEZINE STREET AI Assistant', icon: Bot, action: () => { onClose(); onNavigate('AI Assistant'); } },
     { label: 'Review Proposals & Quotations', icon: FileText, action: () => { onClose(); onNavigate('Proposals'); } }
   ];
 

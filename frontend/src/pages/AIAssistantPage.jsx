@@ -9,7 +9,7 @@ export default function AIAssistantPage({ user, projects = [], api, compact = fa
   const [chat, setChat] = useState([
     {
       sender: 'assistant',
-      text: `Hello **${user?.name}**! I am **Aura Interiors AI**.\n\nAsk me about your project's BOQ, material comparisons (BWP Ply vs HDHMR), room layouts, or package budgets. All AI figures are advisory until validated in the BOQ engine.`
+      text: `Hello **${user?.name}**! I am **DEZINE STREET AI**.\n\nAsk me about your project's BOQ, material comparisons (BWP Ply vs HDHMR), room layouts, or package budgets. All AI figures are advisory until validated in the BOQ engine.`
     }
   ]);
 
@@ -48,7 +48,7 @@ export default function AIAssistantPage({ user, projects = [], api, compact = fa
     <div style={compact ? { display: 'flex', flexDirection: 'column', height: '100%' } : undefined}>
       {!compact && (
         <PageHeader
-          title="Aura Interiors AI Design & Estimation Assistant"
+          title="DEZINE STREET AI Design & Estimation Assistant"
           subtitle="Context-isolated AI assistant connected to your authorized projects, room dimensions, and material catalogue"
           actions={
             projects.length > 0 && (
@@ -78,7 +78,7 @@ export default function AIAssistantPage({ user, projects = [], api, compact = fa
               <Bot size={16} />
             </div>
             <div>
-              <strong style={{ fontSize: 13.5 }}>Aura Interiors AI Consultant</strong>
+              <strong style={{ fontSize: 13.5 }}>DEZINE STREET AI Consultant</strong>
               <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Authorized Context · {user?.role}</div>
             </div>
           </div>

@@ -1,17 +1,11 @@
 import React from 'react';
 import {
-  Compass,
-  FileText,
-  Calculator,
-  Plus,
-  CreditCard,
-  FolderKanban,
-  Bot,
-  Wand2,
-  DoorOpen,
-  ArrowRight
+  Compass, FileText, Calculator, Plus, CreditCard, FolderKanban,
+  Bot, Wand2, ArrowRight, Briefcase, Award, ClipboardCheck
 } from 'lucide-react';
 import { StatCard, StatusBadge, formatINR } from '../components/UI';
+
+const CUST_THUMBS = ['/images/hero-living.jpg', '/images/villa-interior.jpg', '/images/luxury-bedroom.jpg'];
 
 export default function CustomerDashboard({
   user,
@@ -22,35 +16,46 @@ export default function CustomerDashboard({
   const { metrics = {}, projects = [], properties = [] } = data;
 
   return (
-    <div>
-      {/* Editorial Concierge Hero Banner */}
+    <div className="ds-fade-in">
+      {/* DEZINE STREET Client Concierge Hero Banner */}
       <div
         className="card"
         style={{
-          background: 'linear-gradient(135deg, #252522 0%, #37352F 100%)',
+          position: 'relative',
+          overflow: 'hidden',
+          background: '#111111',
           color: '#F7F5F0',
-          padding: '32px 36px',
+          padding: '34px 36px',
           marginBottom: 24,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: 20,
-          border: 'none'
+          border: '1px solid rgba(255, 157, 37, 0.28)'
         }}
       >
-        <div>
-          <span className="badge badge-bronze" style={{ marginBottom: 10 }}>Aura Interiors Client Portal</span>
-          <h1 className="serif-title" style={{ fontSize: 32, marginBottom: 6 }}>
-            Welcome back, {user?.name}
+        <img
+          src="/images/hero-living.jpg"
+          alt="DEZINE STREET Residence"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.25 }}
+        />
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(17,17,17,0.92) 0%, rgba(17,17,17,0.72) 100%)' }} />
+
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <span className="badge" style={{ background: 'rgba(243, 107, 50, 0.22)', color: '#FFD23F', border: '1px solid rgba(255, 157, 37, 0.45)', marginBottom: 10 }}>
+            DEZINE STREET Client Portal
+          </span>
+          <h1 className="serif-title" style={{ fontSize: 34, marginBottom: 6 }}>
+            Welcome to Your Design Journey, {user?.name}.
           </h1>
-          <p style={{ fontSize: 14, color: '#D2CEC4', maxWidth: 560 }}>
-            Design your spaces in 2D & 3D, review transparent BOM & BOQ schedules, approve proposals, and track every site milestone.
+          <p style={{ fontSize: 14, color: '#D2CEC4', maxWidth: 580 }}>
+            Explore your 2D/3D room layouts, review and approve formal GST quotations, track work orders and daily site updates, and manage milestone payments.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="btn btn-bronze" onClick={() => onNavigate('Requirement Wizard')}>
+        <div style={{ position: 'relative', zIndex: 2, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button className="btn btn-gradient" onClick={() => onNavigate('Requirement Wizard')}>
             <Wand2 size={15} /> Start New Interior Project
           </button>
           <button className="btn btn-secondary" onClick={() => onNavigate('My Properties')}>
@@ -62,7 +67,7 @@ export default function CustomerDashboard({
       {/* Real Database Financial & Project KPIs */}
       <div className="stats-grid">
         <StatCard label="My Active Projects" value={metrics.projects || projects.length} meta={`${properties.length} registered properties`} icon={FolderKanban} accent="bronze" onClick={() => onNavigate('My Projects')} />
-        <StatCard label="Total Contract Value" value={formatINR(metrics.totalBudget || 0)} meta={`${metrics.pendingProposals || 0} proposal(s) awaiting review`} icon={FileText} onClick={() => onNavigate('Proposals')} />
+        <StatCard label="Total Contract Value" value={formatINR(metrics.totalBudget || 0)} meta={`${metrics.pendingProposals || 0} quotation(s) awaiting review`} icon={FileText} onClick={() => onNavigate('Proposals')} />
         <StatCard label="Amount Paid" value={formatINR(metrics.amountPaid || 0)} meta="Verified GST settlements" icon={CreditCard} accent="sage" onClick={() => onNavigate('Payments')} />
         <StatCard label="Outstanding Balance" value={formatINR(metrics.outstandingAmount || 0)} meta="Due milestone invoices" icon={Calculator} onClick={() => onNavigate('Payments')} />
       </div>
@@ -71,19 +76,19 @@ export default function CustomerDashboard({
       <div className="grid-12" style={{ marginBottom: 24 }}>
         {[
           { nav: '2D Designer', icon: Compass, title: '2D & 3D Room Studio', desc: 'Arrange furniture in 2D and explore live 3D walkthroughs.' },
-          { nav: 'BOQ & BOM', icon: Calculator, title: 'My BOM & BOQ', desc: 'Inspect itemized material quantities and package tiers.' },
-          { nav: 'Proposals', icon: FileText, title: 'Proposals & Approvals', desc: 'Review formal quotations and approve execution.' },
-          { nav: 'AI Assistant', icon: Bot, title: 'AI Design Assistant', desc: 'Ask about room styles, material choices & budgets.' }
+          { nav: 'Design Approvals', icon: Award, title: 'Design Approvals', desc: 'Review concept revisions and sign off drawings.' },
+          { nav: 'Proposals', icon: FileText, title: 'My Quotations', desc: 'Inspect GST quotations and approve execution.' },
+          { nav: 'Work Orders', icon: Briefcase, title: 'Work Orders & Updates', desc: 'Track issued scope milestones and site reports.' }
         ].map((item) => {
           const Icon = item.icon;
           return (
-            <div key={item.nav} className="col-3 card" style={{ cursor: 'pointer', padding: 18 }} onClick={() => onNavigate(item.nav)}>
-              <div className="stat-icon-wrap" style={{ marginBottom: 12, background: 'var(--bronze-soft)', color: 'var(--bronze-dark)' }}>
+            <div key={item.nav} className="col-3 card ds-card-hover" style={{ cursor: 'pointer', padding: 18 }} onClick={() => onNavigate(item.nav)}>
+              <div className="stat-icon-wrap" style={{ marginBottom: 12, background: 'var(--bronze-soft)', color: '#F36B32' }}>
                 <Icon size={18} />
               </div>
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{item.title}</div>
               <p style={{ fontSize: 12.5, color: 'var(--text-subtle)', marginBottom: 10 }}>{item.desc}</p>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--bronze-dark)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#F36B32', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 Open <ArrowRight size={12} />
               </span>
             </div>
@@ -98,39 +103,42 @@ export default function CustomerDashboard({
             <h2 className="card-title">My Interior Projects</h2>
             <p className="card-subtitle">Isolated personal residence workspaces</p>
           </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Daily Site Reports')}><ClipboardCheck size={14} /> Site Updates</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('AI Assistant')}><Bot size={14} /> AI Assistant</button>
+          </div>
         </div>
 
         <div className="grid-12">
-          {projects.map((p) => (
-            <div key={p.id} className="col-6 card" style={{ background: 'var(--ivory)', padding: 20 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                <div>
-                  <span className="badge badge-neutral" style={{ marginBottom: 6 }}>{p.projectNumber}</span>
-                  <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 17, fontWeight: 700 }}>{p.name}</h3>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-subtle)' }}>{p.propertyType} · {p.location}</div>
+          {projects.map((p, idx) => (
+            <div key={p.id} className="col-6 card ds-card-hover" style={{ background: 'var(--ivory)', padding: 0, overflow: 'hidden' }}>
+              <div style={{ height: 145, position: 'relative', overflow: 'hidden' }}>
+                <img src={CUST_THUMBS[idx % CUST_THUMBS.length]} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 35%, rgba(17,17,17,0.78) 100%)' }} />
+                <div style={{ position: 'absolute', bottom: 10, left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#FFFFFF' }}>
+                  <span className="badge" style={{ background: '#111111', color: '#FFD23F' }}>{p.projectNumber}</span>
+                  <StatusBadge status={p.status} />
                 </div>
-                <StatusBadge status={p.status} />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, background: 'var(--white)', padding: 12, borderRadius: 10, border: '1px solid var(--border)', fontSize: 12.5, marginBottom: 12 }}>
-                <div><span style={{ color: 'var(--text-subtle)' }}>Area</span><div><strong className="num">{p.areaSqft} sqft</strong></div></div>
-                <div><span style={{ color: 'var(--text-subtle)' }}>Budget</span><div><strong className="num">{formatINR(p.budget)}</strong></div></div>
-                <div><span style={{ color: 'var(--text-subtle)' }}>Progress</span><div><strong className="num">{p.progressPct || 0}%</strong></div></div>
-              </div>
+              <div style={{ padding: 20 }}>
+                <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 17, fontWeight: 700, marginBottom: 2 }}>{p.name}</h3>
+                <div style={{ fontSize: 12.5, color: 'var(--text-subtle)', marginBottom: 12 }}>{p.propertyType} · {p.location}</div>
 
-              {p.rooms?.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-                  {p.rooms.map((r) => (
-                    <span key={r.id} style={{ fontSize: 11.5, background: 'var(--white)', border: '1px solid var(--border)', padding: '3px 8px', borderRadius: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <DoorOpen size={11} color="var(--bronze)" /> {r.name}
-                    </span>
-                  ))}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, background: 'var(--white)', padding: 12, borderRadius: 10, border: '1px solid var(--border)', fontSize: 12.5, marginBottom: 12 }}>
+                  <div><span style={{ color: 'var(--text-subtle)' }}>Area</span><div><strong className="num">{p.areaSqft} sqft</strong></div></div>
+                  <div><span style={{ color: 'var(--text-subtle)' }}>Budget</span><div><strong className="num">{formatINR(p.budget)}</strong></div></div>
+                  <div><span style={{ color: 'var(--text-subtle)' }}>Progress</span><div><strong className="num">{p.progressPct || 0}%</strong></div></div>
                 </div>
-              )}
 
-              <button className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={() => onOpenProject(p)}>
-                Open Project Workspace →
-              </button>
+                <div style={{ height: 6, background: '#E2DFD7', borderRadius: 99, overflow: 'hidden', marginBottom: 14 }}>
+                  <div style={{ width: `${p.progressPct || 0}%`, height: '100%', background: 'var(--ds-gradient)' }} />
+                </div>
+
+                <button className="btn btn-gradient btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => onOpenProject(p)}>
+                  Open Project Workspace <ArrowRight size={14} />
+                </button>
+              </div>
             </div>
           ))}
         </div>

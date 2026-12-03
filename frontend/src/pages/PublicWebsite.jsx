@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Building2,
   Compass,
   Box,
   Calculator,
@@ -15,14 +14,58 @@ import {
   X,
   KeyRound,
   Sparkles,
-  Lock
+  Award,
+  Layers,
+  Quote
 } from 'lucide-react';
+import DezineLogo from '../components/DezineLogo';
+import { AuthLandingPage, CustomerLoginPage, AdminLoginPage } from '../components/AuthPages';
 
 const GALLERY_PROJECTS = [
-  { id: 1, title: 'Palm Meadows Courtyard Villa', category: 'Villa', style: 'Luxury Contemporary', area: '2,950 sq.ft', budget: '₹34.2L', summary: 'Double-height Botticino marble living atrium, fluted Burma teak paneling, and warm cove lighting.' },
-  { id: 2, title: 'Prestige Habitat Residence', category: 'Apartment', style: 'Modern Minimalist', area: '1,120 sq.ft', budget: '₹11.3L', summary: 'Parallel Carrara quartz modular kitchen, matte ivory sliding wardrobes, and warm oak study.' },
-  { id: 3, title: 'Indiranagar Nordic Studio Loft', category: 'Apartment', style: 'Scandinavian', area: '740 sq.ft', budget: '₹6.8L', summary: 'Open-plan space-saving carpentry, birch laminate storage walls, and acoustic glazing.' },
-  { id: 4, title: 'Atelier Executive FinTech Hub', category: 'Commercial', style: 'Contemporary', area: '2,400 sq.ft', budget: '₹26.5L', summary: 'Bronze reception desk, acoustic wood-slat conference pods, and linear architectural lighting.' }
+  {
+    id: 1,
+    title: 'Palm Meadows Courtyard Villa',
+    category: 'Residential',
+    tag: 'Villa Interiors',
+    style: 'Luxury Contemporary',
+    area: '2,950 sq.ft',
+    budget: '₹34.2L',
+    image: '/images/villa-interior.jpg',
+    summary: 'Double-height Botticino marble living atrium, fluted Burma teak paneling, and sculptural timber staircase.'
+  },
+  {
+    id: 2,
+    title: 'Prestige Habitat Sage Kitchen',
+    category: 'Modular Kitchens',
+    tag: 'Modular Kitchen',
+    style: 'Modern Minimalist',
+    area: '1,120 sq.ft',
+    budget: '₹11.3L',
+    image: '/images/modular-kitchen.jpg',
+    summary: 'Matte sage and warm oak island kitchen with Carrara quartz waterfall countertop and Hafele hardware.'
+  },
+  {
+    id: 3,
+    title: 'Indiranagar Master Suite & Closet',
+    category: 'Bedrooms',
+    tag: 'Bedroom & Wardrobe',
+    style: 'Warm Luxury',
+    area: '1,480 sq.ft',
+    budget: '₹15.8L',
+    image: '/images/luxury-bedroom.jpg',
+    summary: 'Fluted walnut headboard wall, recessed warm cove ceiling lighting, and smoked-glass walk-in wardrobe.'
+  },
+  {
+    id: 4,
+    title: 'Atelier Executive FinTech Studio',
+    category: 'Commercial',
+    tag: 'Commercial Interiors',
+    style: 'Contemporary Studio',
+    area: '2,400 sq.ft',
+    budget: '₹26.5L',
+    image: '/images/commercial-studio.jpg',
+    summary: 'Charcoal acoustic wood-slat paneling, monolithic travertine reception desk, and linear architectural lighting.'
+  }
 ];
 
 const ROUTE_TO_SECTION = {
@@ -31,6 +74,7 @@ const ROUTE_TO_SECTION = {
   '/packages': 'packages',
   '/about': 'about',
   '/contact': 'contact',
+  '/auth': 'auth-landing',
   '/login': 'customer-auth',
   '/register': 'customer-auth',
   '/forgot-password': 'forgot-password',
@@ -44,7 +88,6 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
   const [galleryFilter, setGalleryFilter] = useState('All');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Clean empty fields — never expose demo credentials or pre-filled passwords
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -54,14 +97,12 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
   const [authError, setAuthError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Forgot / Reset Password state
   const [resetEmail, setResetEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetMsg, setResetMsg] = useState('');
 
-  // Public Enquiry state
-  const [enquiry, setEnquiry] = useState({ name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment', areaSqft: 1200, budget: 950000, notes: '' });
+  const [enquiry, setEnquiry] = useState({ name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment', areaSqft: 1400, budget: 1250000, notes: '' });
   const [enquiryResult, setEnquiryResult] = useState('');
 
   useEffect(() => {
@@ -76,6 +117,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
     setAuthError('');
     setMobileNavOpen(false);
     if (onNavigatePath && path) onNavigatePath(path);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openPortalAuth = (portal, mode = 'login') => {
@@ -140,10 +182,9 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
       const res = await fetch(API + '/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail, token: resetToken, newPassword })
+        body: JSON.stringify({ email: resetEmail, resetToken, newPassword })
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message);
       setResetMsg(json.message);
     } catch (err) {
       setResetMsg('Error: ' + err.message);
@@ -160,9 +201,9 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
         body: JSON.stringify(enquiry)
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || 'Submission failed');
+      if (!res.ok) throw new Error(json.message);
       setEnquiryResult(json.message);
-      setEnquiry({ name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment', areaSqft: 1200, budget: 950000, notes: '' });
+      setEnquiry({ name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment', areaSqft: 1400, budget: 1250000, notes: '' });
     } catch (err) {
       setEnquiryResult('Error: ' + err.message);
     }
@@ -170,55 +211,53 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--ivory)', color: 'var(--charcoal)' }}>
-      {/* Top Marketing Navbar */}
-      <nav className="public-nav">
-        <div className="public-container" style={{ height: 74, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 11, cursor: 'pointer', minWidth: 0 }} onClick={() => go('home', '/')}>
-            <div style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--charcoal)', color: 'var(--bronze)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 4px 12px rgba(37,37,34,0.18)' }}>
-              <Building2 size={20} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: 16, letterSpacing: '0.08em' }}>AURA INTERIORS</div>
-              <div className="hide-sm" style={{ fontSize: 10, color: 'var(--text-subtle)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>Design · Visualize · Execute</div>
-            </div>
+      {/* Sticky Official DEZINE STREET Navigation */}
+      <header className="public-nav">
+        <div className="public-container" style={{ minHeight: 74, paddingTop: 10, paddingBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+          <div style={{ cursor: 'pointer', minWidth: 0 }} onClick={() => go('home', '/')}>
+            <DezineLogo size={40} showTagline />
           </div>
 
-          <div className="public-nav-links">
+          <nav className="public-nav-links">
             {[
-              ['home', '/', 'Home'],
-              ['gallery', '/gallery', 'Portfolio'],
-              ['packages', '/packages', 'Packages'],
-              ['about', '/about', 'Craft & Process'],
-              ['contact', '/contact', 'Consultation']
-            ].map(([id, path, label]) => (
+              { id: 'home', label: 'Home', path: '/' },
+              { id: 'gallery', label: 'Portfolio', path: '/gallery' },
+              { id: 'packages', label: 'Packages', path: '/packages' },
+              { id: 'about', label: 'Craft & Process', path: '/about' },
+              { id: 'contact', label: 'Consultation', path: '/contact' }
+            ].map((item) => (
               <button
-                key={id}
-                onClick={() => go(id, path)}
+                key={item.id}
+                onClick={() => go(item.id, item.path)}
                 style={{
                   background: 'none',
                   border: 'none',
-                  fontSize: 13.5,
-                  fontWeight: section === id ? 700 : 500,
-                  color: section === id ? 'var(--bronze-dark)' : 'var(--text-muted)',
                   cursor: 'pointer',
-                  whiteSpace: 'nowrap'
+                  fontSize: 13.5,
+                  fontWeight: section === item.id ? 700 : 500,
+                  color: section === item.id ? '#F36B32' : 'var(--text-muted)',
+                  padding: '6px 0',
+                  borderBottom: section === item.id ? '2px solid #F36B32' : '2px solid transparent'
                 }}
               >
-                {label}
+                {item.label}
               </button>
             ))}
-          </div>
+          </nav>
 
           <div className="public-nav-actions">
-            <button className="btn btn-secondary btn-sm" onClick={() => openPortalAuth('customer')}>
-              Client Login
+            <button className="btn btn-secondary btn-sm" onClick={() => go('auth-landing', '/auth')}>
+              Portal Gateway
             </button>
-            <button className="btn btn-primary btn-sm" onClick={() => openPortalAuth('admin')}>
+            <button className="btn btn-gradient btn-sm" onClick={() => openPortalAuth('customer', 'login')}>
+              Customer Login
+            </button>
+            <button className="btn btn-primary btn-sm" style={{ background: '#111111' }} onClick={() => openPortalAuth('admin')}>
               Studio Console
             </button>
           </div>
 
-          <button className="btn-icon public-mobile-toggle" onClick={() => setMobileNavOpen(!mobileNavOpen)} aria-label="Toggle public menu">
+          <button className="btn-icon public-mobile-toggle" onClick={() => setMobileNavOpen(!mobileNavOpen)} aria-label="Toggle Menu">
             {mobileNavOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
         </div>
@@ -226,363 +265,284 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
         {mobileNavOpen && (
           <div style={{ padding: '12px 16px 18px', borderTop: '1px solid var(--border)', background: 'var(--white)', display: 'flex', flexDirection: 'column', gap: 8 }}>
             {[
-              ['home', '/', 'Home'],
-              ['gallery', '/gallery', 'Portfolio'],
-              ['packages', '/packages', 'Packages'],
-              ['about', '/about', 'Craft & Process'],
-              ['contact', '/contact', 'Consultation']
-            ].map(([id, path, label]) => (
-              <button
-                key={id}
-                className="btn btn-ghost btn-sm"
-                style={{ justifyContent: 'flex-start', fontWeight: section === id ? 700 : 500 }}
-                onClick={() => go(id, path)}
-              >
-                {label}
+              { id: 'home', label: 'Home', path: '/' },
+              { id: 'gallery', label: 'Portfolio', path: '/gallery' },
+              { id: 'packages', label: 'Packages', path: '/packages' },
+              { id: 'about', label: 'Craft & Process', path: '/about' },
+              { id: 'contact', label: 'Consultation', path: '/contact' }
+            ].map((item) => (
+              <button key={item.id} className="btn btn-secondary btn-sm" style={{ justifyContent: 'flex-start' }} onClick={() => go(item.id, item.path)}>
+                {item.label}
               </button>
             ))}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 6 }}>
-              <button className="btn btn-secondary btn-sm" onClick={() => openPortalAuth('customer')}>Client Login</button>
-              <button className="btn btn-primary btn-sm" onClick={() => openPortalAuth('admin')}>Studio Console</button>
+              <button className="btn btn-gradient btn-sm" onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
+              <button className="btn btn-primary btn-sm" style={{ background: '#111111' }} onClick={() => openPortalAuth('admin')}>Admin Login</button>
             </div>
           </div>
         )}
-      </nav>
+      </header>
 
-      {/* SEPARATE CUSTOMER PORTAL AUTHENTICATION (/login & /register) */}
+      {/* ROUTE VIEWS */}
+      {section === 'auth-landing' && (
+        <AuthLandingPage
+          onOpenPortal={(p) => openPortalAuth(p, 'login')}
+          onBackHome={() => go('home', '/')}
+          onForgot={() => go('forgot-password', '/forgot-password')}
+        />
+      )}
+
       {section === 'customer-auth' && (
-        <div
-          style={{
-            minHeight: 'calc(100vh - 74px)',
-            background: 'linear-gradient(125deg, #F7F5F0 0%, #EFEAE0 55%, #E6DFD1 100%)',
-            padding: '44px 16px',
-            display: 'grid',
-            placeItems: 'center'
-          }}
-        >
-          <div className="public-container" style={{ maxWidth: 980, padding: 0 }}>
-            <div className="card" style={{ padding: 0, overflow: 'hidden', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', boxShadow: 'var(--shadow-lg)' }}>
-              {/* Left Atmospheric Studio Panel */}
-              <div style={{ background: 'linear-gradient(155deg, #252522 0%, #37342D 100%)', color: '#F7F5F0', padding: '40px 34px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <span className="badge badge-bronze" style={{ marginBottom: 18 }}>Client Concierge Portal</span>
-                  <h2 className="serif-title" style={{ fontSize: 34, lineHeight: 1.15, marginBottom: 14 }}>
-                    Curated Living, Designed With Precision.
-                  </h2>
-                  <p style={{ fontSize: 13.5, color: '#D2CEC4', lineHeight: 1.6 }}>
-                    Step into your residence workspace to co-design rooms in 2D & 3D, review audited BOQ schedules, approve turnkey proposals, and track craftsmanship milestones.
-                  </p>
-                </div>
-
-                <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 20, marginTop: 28, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, color: '#D2CEC4' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckCircle2 size={15} color="#A88A63" /> Real-time 2D Floor Plan & 3D Walkthroughs</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckCircle2 size={15} color="#A88A63" /> Transparent Material & Labour BOQ</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckCircle2 size={15} color="#A88A63" /> Verified Milestone Escrow & Invoices</div>
-                </div>
-              </div>
-
-              {/* Right Sign In / Register Form */}
-              <div style={{ padding: '40px 34px', background: 'var(--white)' }}>
-                <h1 className="serif-title" style={{ fontSize: 28, marginBottom: 6 }}>
-                  {authMode === 'register' ? 'Create Client Account' : 'Client Sign In'}
-                </h1>
-                <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 22 }}>
-                  {authMode === 'register' ? 'Register to begin your interior design project.' : 'Enter your registered credentials to access your residence.'}
-                </p>
-
-                {authError && (
-                  <div style={{ background: 'var(--danger-bg)', color: 'var(--danger)', padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 16 }}>
-                    {authError}
-                  </div>
-                )}
-
-                <form onSubmit={(e) => submitAuth(e, 'customer')}>
-                  {authMode === 'register' && (
-                    <>
-                      <div className="form-group">
-                        <label className="form-label">Full Name</label>
-                        <input className="form-input" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Aarav Mehta" />
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                        <div className="form-group">
-                          <label className="form-label">Phone</label>
-                          <input className="form-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98..." />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label">City</label>
-                          <input className="form-input" value={city} onChange={(e) => setCity(e.target.value)} />
-                        </div>
-                      </div>
-                    </>
-                  )}
-
-                  <div className="form-group">
-                    <label className="form-label">Email Address</label>
-                    <input className="form-input" type="email" required autoComplete="email" placeholder="you@domain.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Password</label>
-                    <input className="form-input" type="password" required minLength={8} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} placeholder="Enter your password" value={password} onChange={(e) => setPassword(e.target.value)} />
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, fontSize: 12.5 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} /> Remember me
-                    </label>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => go('forgot-password', '/forgot-password')}>
-                      Forgot password?
-                    </button>
-                  </div>
-
-                  <button type="submit" className="btn btn-bronze" style={{ width: '100%', height: 42 }} disabled={busy}>
-                    {busy ? 'Authenticating...' : authMode === 'register' ? 'Create Account & Continue' : 'Sign In'}
-                  </button>
-                </form>
-
-                <div style={{ marginTop: 18, textAlign: 'center', paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-                  {authMode === 'login' ? (
-                    <button className="btn btn-ghost btn-sm" onClick={() => openPortalAuth('customer', 'register')}>
-                      New to Aura Interiors? Create a Client Account →
-                    </button>
-                  ) : (
-                    <button className="btn btn-ghost btn-sm" onClick={() => openPortalAuth('customer', 'login')}>
-                      Already have an account? Sign in
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <CustomerLoginPage
+          authMode={authMode}
+          setAuthMode={setAuthMode}
+          email={email}
+          setEmail={setEmail}
+          password={password}
+          setPassword={setPassword}
+          rememberMe={rememberMe}
+          setRememberMe={setRememberMe}
+          name={name}
+          setName={setName}
+          phone={phone}
+          setPhone={setPhone}
+          city={city}
+          setCity={setCity}
+          authError={authError}
+          busy={busy}
+          onSubmit={submitAuth}
+          onForgot={() => go('forgot-password', '/forgot-password')}
+          onBackHome={() => go('home', '/')}
+          onOpenContact={() => go('contact', '/contact')}
+        />
       )}
 
-      {/* FORGOT / RESET PASSWORD (/forgot-password) */}
-      {section === 'forgot-password' && (
-        <div className="public-container" style={{ paddingTop: 56, paddingBottom: 80, display: 'grid', placeItems: 'center' }}>
-          <div className="card" style={{ width: 'min(480px, 100%)', padding: 36 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <KeyRound size={20} color="var(--bronze)" />
-              <span className="badge badge-neutral">Account Recovery</span>
-            </div>
-            <h1 className="serif-title" style={{ fontSize: 28, marginBottom: 6 }}>Reset Your Password</h1>
-            <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 18 }}>
-              Enter your registered email to request a verification code and set a new password.
-            </p>
-            {resetMsg && (
-              <div style={{ padding: 12, borderRadius: 8, background: resetMsg.startsWith('Error') ? 'var(--danger-bg)' : 'var(--success-bg)', color: resetMsg.startsWith('Error') ? 'var(--danger)' : 'var(--success)', fontSize: 13, marginBottom: 14 }}>
-                {resetMsg}
-              </div>
-            )}
-            <form onSubmit={requestReset} style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
-              <input type="email" className="form-input" required value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="Account email" />
-              <button type="submit" className="btn btn-secondary">Request Code</button>
-            </form>
-            <form onSubmit={confirmReset}>
-              <div className="form-group"><label className="form-label">Verification Code</label><input className="form-input" required value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Enter verification code" /></div>
-              <div className="form-group"><label className="form-label">New Password (min 8 chars)</label><input type="password" className="form-input" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Enter new password" /></div>
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>Update Password</button>
-            </form>
-            <button className="btn btn-ghost btn-sm" style={{ marginTop: 12 }} onClick={() => openPortalAuth('customer')}>← Back to Client Login</button>
-          </div>
-        </div>
-      )}
-
-      {/* COMPLETELY SEPARATE ADMIN ENTERPRISE LOGIN (/admin/login) */}
       {section === 'admin-auth' && (
-        <div
-          style={{
-            minHeight: 'calc(100vh - 74px)',
-            background: 'radial-gradient(circle at top right, #2F2D27 0%, #191917 65%)',
-            padding: '48px 16px',
-            display: 'grid',
-            placeItems: 'center'
-          }}
-        >
-          <div className="card" style={{ width: 'min(460px, 100%)', padding: 38, background: '#1F1F1C', color: '#F7F5F0', border: '1px solid #3A3832', boxShadow: '0 24px 60px rgba(0,0,0,0.45)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-              <ShieldCheck size={22} color="#A88A63" />
-              <span className="badge badge-bronze">AURA INTERIORS · Studio Console</span>
-            </div>
-            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 24, fontWeight: 800, marginBottom: 6 }}>
-              Enterprise Staff Sign In
-            </h1>
-            <p style={{ fontSize: 13, color: '#B8A995', marginBottom: 24 }}>
-              Authorized personnel only — Directors, Designers, Estimators, Project Managers, Procurement & Finance.
-            </p>
-
-            {authError && (
-              <div style={{ background: '#471C1C', color: '#FCA5A5', padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 16 }}>
-                {authError}
-              </div>
-            )}
-
-            <form onSubmit={(e) => submitAuth(e, 'admin')}>
-              <div className="form-group">
-                <label className="form-label" style={{ color: '#E8E5DE' }}>Work Email</label>
-                <input
-                  className="form-input"
-                  style={{ background: '#2A2A26', color: '#FFF', borderColor: '#45433C' }}
-                  type="email"
-                  required
-                  autoComplete="email"
-                  placeholder="name@aurainteriors.in"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" style={{ color: '#E8E5DE' }}>Password</label>
-                <input
-                  className="form-input"
-                  style={{ background: '#2A2A26', color: '#FFF', borderColor: '#45433C' }}
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="current-password"
-                  placeholder="Enter staff password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, fontSize: 12.5, color: '#B8A995' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} /> Trusted workstation (7d)
-                </label>
-                <button type="button" className="btn btn-ghost btn-sm" style={{ color: '#A88A63' }} onClick={() => go('forgot-password', '/forgot-password')}>
-                  Reset password
-                </button>
-              </div>
-
-              <button type="submit" className="btn btn-bronze" style={{ width: '100%', height: 42 }} disabled={busy}>
-                <Lock size={15} /> {busy ? 'Verifying Credentials...' : 'Sign In to Studio Console'}
-              </button>
-            </form>
-          </div>
-        </div>
+        <AdminLoginPage
+          email={email}
+          setEmail={setEmail}
+          password={password}
+          setPassword={setPassword}
+          rememberMe={rememberMe}
+          setRememberMe={setRememberMe}
+          authError={authError}
+          busy={busy}
+          onSubmit={submitAuth}
+          onForgot={() => go('forgot-password', '/forgot-password')}
+          onBackHome={() => go('home', '/')}
+        />
       )}
 
-      {/* HOME PAGE */}
+      {section === 'forgot-password' && (
+        <section className="public-container ds-fade-in" style={{ padding: '64px 20px', maxWidth: 500 }}>
+          <div className="card" style={{ padding: 32 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <KeyRound size={20} color="#F36B32" />
+              <h2 className="serif-title" style={{ fontSize: 28 }}>Reset Password</h2>
+            </div>
+            <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 18 }}>
+              Request a password reset token for your DEZINE STREET customer or studio account.
+            </p>
+            {resetMsg && <div style={{ padding: 12, background: 'var(--ivory)', borderRadius: 8, fontSize: 13, marginBottom: 14 }}>{resetMsg}</div>}
+            <form onSubmit={requestReset} style={{ marginBottom: 20 }}>
+              <div className="form-group"><label className="form-label">Registered Email</label><input type="email" className="form-input" required value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} /></div>
+              <button type="submit" className="btn btn-secondary" style={{ width: '100%' }}>Request Reset Token</button>
+            </form>
+            <form onSubmit={confirmReset} style={{ paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+              <div className="form-group"><label className="form-label">Reset Token</label><input className="form-input" required value={resetToken} onChange={(e) => setResetToken(e.target.value)} /></div>
+              <div className="form-group"><label className="form-label">New Password (min 8 chars)</label><input type="password" className="form-input" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
+              <button type="submit" className="btn btn-gradient" style={{ width: '100%' }}>Update Password</button>
+            </form>
+            <div style={{ marginTop: 16, textAlign: 'center' }}>
+              <button className="btn btn-secondary btn-sm" onClick={() => go('auth-landing', '/auth')}>Back to Portal Login</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* HOME LANDING PAGE */}
       {section === 'home' && (
-        <>
-          <section className="public-container" style={{ paddingTop: 52, paddingBottom: 64 }}>
-            <div className="grid-12" style={{ alignItems: 'center', gap: 28 }}>
-              <div className="col-6">
-                <span className="badge badge-bronze" style={{ marginBottom: 16 }}>
-                  <Sparkles size={12} /> Architecture · 3D Visualization · Turnkey Execution
-                </span>
-                <h1 className="serif-title" style={{ fontSize: 'clamp(34px, 4.6vw, 54px)', lineHeight: 1.07, marginBottom: 18 }}>
-                  Bespoke Architectural Interiors, Engineered end-to-end.
+        <div className="ds-fade-in">
+          {/* Full-Bleed Architectural Hero */}
+          <section style={{ position: 'relative', minHeight: 580, display: 'flex', alignItems: 'center', overflow: 'hidden', background: '#111111' }}>
+            <img
+              src="/images/hero-living.jpg"
+              alt="DEZINE STREET Luxury Contemporary Living Room"
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(17,17,17,0.92) 0%, rgba(17,17,17,0.72) 52%, rgba(17,17,17,0.28) 100%)' }} />
+
+            <div className="public-container" style={{ position: 'relative', zIndex: 2, padding: '72px 32px', width: '100%' }}>
+              <div style={{ maxWidth: 660, color: '#FFFFFF' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', borderRadius: 99, background: 'rgba(243, 107, 50, 0.2)', border: '1px solid rgba(255, 157, 37, 0.45)', color: '#FFD23F', fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 18 }}>
+                  <Sparkles size={13} /> Design. Visualize. Estimate. Execute.
+                </div>
+
+                <h1 className="serif-title" style={{ fontSize: 'clamp(36px, 5vw, 60px)', lineHeight: 1.07, marginBottom: 18 }}>
+                  Spaces That Inspire. <br />
+                  <span className="ds-gradient-text">Designs That Deliver.</span>
                 </h1>
-                <p style={{ fontSize: 15.5, color: 'var(--text-muted)', marginBottom: 26, maxWidth: 530 }}>
-                  Aura Interiors unites homeowners, interior designers, and turnkey execution teams on one seamless platform — interactive 2D floor planning, live Three.js 3D walkthroughs, and formula-audited BOM & BOQ transparency.
+
+                <p style={{ fontSize: 16.5, color: '#E2DFD7', lineHeight: 1.65, marginBottom: 28 }}>
+                  From architectural concepts and immersive 3D visualization to detailed estimation and turnkey execution, DEZINE STREET brings your entire interior journey together.
                 </p>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  <button className="btn btn-primary" style={{ height: 46, padding: '0 24px' }} onClick={() => go('contact', '/contact')}>
-                    Book Private Consultation <ArrowRight size={16} />
+
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 34 }}>
+                  <button className="btn btn-gradient" style={{ padding: '13px 24px', fontSize: 14.5 }} onClick={() => go('gallery', '/gallery')}>
+                    Explore Our Projects <ArrowRight size={16} />
                   </button>
-                  <button className="btn btn-secondary" style={{ height: 46, padding: '0 24px' }} onClick={() => go('gallery', '/gallery')}>
-                    View Portfolio
+                  <button
+                    className="btn"
+                    style={{ padding: '13px 24px', fontSize: 14.5, background: 'rgba(255,255,255,0.1)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.28)', backdropFilter: 'blur(6px)' }}
+                    onClick={() => go('contact', '/contact')}
+                  >
+                    Book a Consultation
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, marginTop: 36, paddingTop: 24, borderTop: '1px solid var(--border)' }}>
-                  <div><div className="num" style={{ fontSize: 22, fontWeight: 800 }}>45 Days</div><div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Factory Modular Delivery</div></div>
-                  <div><div className="num" style={{ fontSize: 22, fontWeight: 800 }}>100%</div><div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Audited BOQ & BOM</div></div>
-                  <div><div className="num" style={{ fontSize: 22, fontWeight: 800 }}>10 Yrs</div><div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Structural BWP Warranty</div></div>
+                <div style={{ display: 'flex', gap: 36, flexWrap: 'wrap', paddingTop: 20, borderTop: '1px solid rgba(255,255,255,0.16)' }}>
+                  <div><div className="num ds-gradient-text" style={{ fontSize: 24, fontWeight: 800 }}>45 Days</div><div style={{ fontSize: 12, color: '#C8C4BC' }}>Factory Modular Delivery</div></div>
+                  <div><div className="num ds-gradient-text" style={{ fontSize: 24, fontWeight: 800 }}>100%</div><div style={{ fontSize: 12, color: '#C8C4BC' }}>Audited BOQ & BOM</div></div>
+                  <div><div className="num ds-gradient-text" style={{ fontSize: 24, fontWeight: 800 }}>10 Yrs</div><div style={{ fontSize: 12, color: '#C8C4BC' }}>Structural BWP Warranty</div></div>
                 </div>
               </div>
+            </div>
+          </section>
 
-              <div className="col-6">
-                <div className="card" style={{ padding: 26, background: 'linear-gradient(150deg, #252522 0%, #34322C 100%)', color: '#F7F5F0', borderRadius: 20, boxShadow: 'var(--shadow-lg)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-                    <span className="badge badge-bronze">Aura Interiors Platform</span>
-                    <span style={{ fontSize: 12, color: 'var(--taupe)' }}>Interactive Spatial Studio</span>
+          {/* Featured Architectural Spaces */}
+          <section className="public-container" style={{ padding: '68px 32px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 14, marginBottom: 28 }}>
+              <div>
+                <div className="ds-accent-bar" style={{ marginBottom: 10 }} />
+                <h2 className="serif-title" style={{ fontSize: 34 }}>Signature Architectural Spaces</h2>
+                <p style={{ fontSize: 14.5, color: 'var(--text-subtle)' }}>Residential Villas · Modular Kitchens · Luxury Bedrooms · Commercial Studios</p>
+              </div>
+              <button className="btn btn-secondary" onClick={() => go('gallery', '/gallery')}>View Full Portfolio →</button>
+            </div>
+
+            <div className="grid-12">
+              {GALLERY_PROJECTS.map((item) => (
+                <div key={item.id} className="col-6 card ds-card-hover ds-img-zoom" style={{ padding: 0, overflow: 'hidden' }}>
+                  <div style={{ position: 'relative', height: 240, overflow: 'hidden', background: '#242321' }}>
+                    <img src={item.image} alt={item.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 45%, rgba(17,17,17,0.82) 100%)' }} />
+                    <div style={{ position: 'absolute', bottom: 14, left: 16, right: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#FFFFFF' }}>
+                      <span className="badge" style={{ background: 'rgba(243, 107, 50, 0.9)', color: '#111111', fontWeight: 700 }}>{item.tag}</span>
+                      <span className="num" style={{ fontWeight: 700, fontSize: 13 }}>{item.area} · {item.budget}</span>
+                    </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+                  <div style={{ padding: 20 }}>
+                    <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 18, fontWeight: 700, marginBottom: 6 }}>{item.title}</h3>
+                    <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>{item.summary}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 2D Planning & 3D Visualization + Why Choose DEZINE STREET */}
+          <section style={{ background: '#111111', color: '#FFFFFF', padding: '68px 0' }}>
+            <div className="public-container">
+              <div className="grid-12" style={{ alignItems: 'center' }}>
+                <div className="col-6">
+                  <div className="ds-accent-bar" style={{ marginBottom: 12 }} />
+                  <h2 className="serif-title" style={{ fontSize: 36, marginBottom: 12 }}>
+                    2D Spatial Precision Meets <span className="ds-gradient-text">Live 3D Walkthroughs</span>
+                  </h2>
+                  <p style={{ fontSize: 14.5, color: '#C8C4BC', lineHeight: 1.65, marginBottom: 22 }}>
+                    Every room layout drawn in our 2D Architectural Studio renders immediately in interactive WebGL 3D and computes itemized BOQ & BOM quantities automatically.
+                  </p>
+                  <div className="grid-12">
                     {[
-                      { icon: Compass, title: '2D Spatial Planner', desc: 'Draw rooms, place bespoke cabinetry, snap-to-grid & version history' },
-                      { icon: Box, title: 'Live 3D Walkthrough', desc: 'True WebGL 3D geometry generated directly from 2D layouts' },
-                      { icon: Calculator, title: 'Precision BOQ & BOM', desc: 'Material & labour separation with wastage & GST auditability' },
-                      { icon: Bot, title: 'AI Design Concierge', desc: 'Contextual guidance for layouts, materials, and package budgets' }
+                      { icon: Compass, title: '2D Floor Planner', text: 'Feet-accurate furniture zoning & snap-to-grid layouts.' },
+                      { icon: Box, title: '3D Visualization', text: 'Walk through lighting, veneers & marble finishes live.' },
+                      { icon: Calculator, title: 'BOQ / BOM Engine', text: 'Transparent material, labour & CGST/SGST schedules.' },
+                      { icon: Bot, title: 'AI Design Concierge', text: 'Instant material guidance & room layout suggestions.' }
                     ].map((f) => {
                       const Icon = f.icon;
                       return (
-                        <div key={f.title} style={{ background: 'rgba(255,255,255,0.06)', borderRadius: 12, padding: 16, border: '1px solid rgba(255,255,255,0.09)' }}>
-                          <Icon size={20} color="#A88A63" style={{ marginBottom: 10 }} />
-                          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{f.title}</div>
-                          <div style={{ fontSize: 12, color: '#D2CEC4', lineHeight: 1.45 }}>{f.desc}</div>
+                        <div key={f.title} className="col-6" style={{ padding: 14, borderRadius: 12, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <Icon size={18} color="#FF9D25" style={{ marginBottom: 8 }} />
+                          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 3 }}>{f.title}</div>
+                          <div style={{ fontSize: 12, color: '#A8A59E' }}>{f.text}</div>
                         </div>
                       );
                     })}
                   </div>
                 </div>
+                <div className="col-6">
+                  <div style={{ borderRadius: 18, overflow: 'hidden', border: '1px solid rgba(255, 157, 37, 0.3)', boxShadow: 'var(--shadow-lg)' }}>
+                    <img src="/images/commercial-studio.jpg" alt="DEZINE STREET Architecture Studio" loading="lazy" style={{ width: '100%', height: 380, objectFit: 'cover', display: 'block' }} />
+                  </div>
+                </div>
               </div>
             </div>
           </section>
 
-          <section style={{ background: 'var(--white)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)', padding: '64px 0' }}>
-            <div className="public-container">
-              <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 42px' }}>
-                <span className="badge badge-sage" style={{ marginBottom: 10 }}>Our Design Process</span>
-                <h2 className="serif-title" style={{ fontSize: 34, marginBottom: 8 }}>From Bare Shell to Handover</h2>
-                <p style={{ color: 'var(--text-subtle)', fontSize: 14.5 }}>
-                  Four structured phases uniting architectural craft with precision factory fabrication and tracked site execution.
-                </p>
+          {/* Testimonials & Dual Portal CTA */}
+          <section className="public-container" style={{ padding: '68px 32px' }}>
+            <div style={{ textAlign: 'center', marginBottom: 32 }}>
+              <h2 className="serif-title" style={{ fontSize: 32 }}>Trusted by Discerning Homeowners & Founders</h2>
+            </div>
+            <div className="grid-12" style={{ marginBottom: 40 }}>
+              {[
+                { quote: 'Seeing our Palm Meadows living room in 3D alongside a line-by-line BOQ gave us complete peace of mind before signing.', author: 'Priya Sharma', meta: 'Courtyard Villa, Whitefield' },
+                { quote: 'Daily site progress reports, quality check scores, and work order milestones meant zero surprises during execution.', author: 'Rahul Mehta', meta: 'Nordic Loft, Indiranagar' },
+                { quote: 'DEZINE STREET delivered our 2,400 sq.ft fintech studio on schedule with acoustic wood-slat craftsmanship.', author: 'Arjun Kapoor', meta: 'Executive Office, Mumbai' }
+              ].map((t) => (
+                <div key={t.author} className="col-4 card" style={{ padding: 24 }}>
+                  <Quote size={20} color="#F36B32" style={{ marginBottom: 10 }} />
+                  <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.6 }}>"{t.quote}"</p>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t.author}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{t.meta}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="card" style={{ background: '#111111', color: '#FFFFFF', padding: 36, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 20 }}>
+              <div>
+                <h3 className="serif-title" style={{ fontSize: 28, marginBottom: 6 }}>Ready to Access Your DEZINE STREET Workspace?</h3>
+                <p style={{ fontSize: 14, color: '#C8C4BC' }}>Sign in as a Client Homeowner or Launch the Studio Command Center.</p>
               </div>
-              <div className="stats-grid">
-                {[
-                  { step: '01', title: 'Property & Brief', desc: 'Register your residence, upload floor plans, and capture room-by-room requirements.' },
-                  { step: '02', title: '2D & 3D Co-Design', desc: 'Arrange furniture in 2D, select curated materials, and inspect live 3D lighting.' },
-                  { step: '03', title: 'Audited BOQ', desc: 'Review transparent material & labour quantities across Economy, Standard, Premium or Luxury tiers.' },
-                  { step: '04', title: 'Tracked Execution', desc: 'Approve proposals digitally, settle verified milestones, and monitor site progress.' }
-                ].map((s) => (
-                  <div key={s.step} className="card" style={{ background: 'var(--ivory)' }}>
-                    <div style={{ fontFamily: 'var(--font-serif)', fontSize: 28, color: 'var(--bronze)', marginBottom: 10 }}>{s.step}</div>
-                    <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, marginBottom: 6 }}>{s.title}</h3>
-                    <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>{s.desc}</p>
-                  </div>
-                ))}
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button className="btn btn-gradient" onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
+                <button className="btn" style={{ background: '#242321', color: '#FFD23F', border: '1px solid rgba(255,157,37,0.45)' }} onClick={() => openPortalAuth('admin')}>Admin / Studio Console</button>
               </div>
             </div>
           </section>
-        </>
+        </div>
       )}
 
-      {/* PROJECT GALLERY */}
+      {/* PORTFOLIO PAGE */}
       {section === 'gallery' && (
-        <section className="public-container" style={{ padding: '48px 32px 72px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 28 }}>
+        <section className="public-container ds-fade-in" style={{ padding: '48px 32px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16, marginBottom: 28 }}>
             <div>
-              <h1 className="serif-title" style={{ fontSize: 36 }}>Curated Portfolio</h1>
-              <p style={{ color: 'var(--text-subtle)' }}>Executed residences and commercial studios crafted by Aura Interiors.</p>
+              <div className="ds-accent-bar" style={{ marginBottom: 10 }} />
+              <h2 className="serif-title" style={{ fontSize: 36 }}>Curated Portfolio</h2>
+              <p style={{ color: 'var(--text-subtle)' }}>Residential Villas, Modular Kitchens, Bedrooms & Commercial Interiors by DEZINE STREET</p>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {['All', 'Apartment', 'Villa', 'Commercial'].map((cat) => (
-                <button key={cat} className={`btn btn-sm ${galleryFilter === cat ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setGalleryFilter(cat)}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {['All', 'Residential', 'Modular Kitchens', 'Bedrooms', 'Commercial'].map((cat) => (
+                <button key={cat} className={`btn btn-sm ${galleryFilter === cat ? 'btn-gradient' : 'btn-secondary'}`} onClick={() => setGalleryFilter(cat)}>
                   {cat}
                 </button>
               ))}
             </div>
           </div>
+
           <div className="grid-12">
-            {GALLERY_PROJECTS.filter((g) => galleryFilter === 'All' || g.category === galleryFilter).map((g) => (
-              <div key={g.id} className="col-6 card" style={{ padding: 0, overflow: 'hidden' }}>
-                <div style={{ height: 185, background: 'linear-gradient(135deg, #252522, #46433B)', padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', color: '#F7F5F0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span className="badge badge-bronze">{g.category}</span>
-                    <span className="num" style={{ fontSize: 13, fontWeight: 700 }}>{g.budget}</span>
+            {GALLERY_PROJECTS.filter((g) => galleryFilter === 'All' || g.category === galleryFilter).map((item) => (
+              <div key={item.id} className="col-6 card ds-card-hover ds-img-zoom" style={{ padding: 0, overflow: 'hidden' }}>
+                <img src={item.image} alt={item.title} loading="lazy" style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }} />
+                <div style={{ padding: 24 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span className="badge badge-bronze">{item.tag} · {item.style}</span>
+                    <span className="num" style={{ fontWeight: 700 }}>{item.area} · {item.budget}</span>
                   </div>
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--taupe)' }}>{g.style} · {g.area}</div>
-                    <h3 className="serif-title" style={{ fontSize: 24 }}>{g.title}</h3>
-                  </div>
-                </div>
-                <div style={{ padding: 22, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
-                  <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>{g.summary}</p>
-                  <button className="btn btn-secondary btn-sm" onClick={() => go('contact', '/contact')}>Inquire</button>
+                  <h3 className="serif-title" style={{ fontSize: 24, marginBottom: 6 }}>{item.title}</h3>
+                  <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 14 }}>{item.summary}</p>
+                  <button className="btn btn-secondary btn-sm" onClick={() => go('contact', '/contact')}>Request Similar Estimate →</button>
                 </div>
               </div>
             ))}
@@ -590,58 +550,60 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
         </section>
       )}
 
-      {/* PACKAGES & PRICING */}
+      {/* PACKAGES PAGE */}
       {section === 'packages' && (
-        <section className="public-container" style={{ padding: '48px 32px 72px' }}>
-          <h1 className="serif-title" style={{ fontSize: 36, marginBottom: 8 }}>Turnkey Specification Tiers</h1>
-          <p style={{ color: 'var(--text-subtle)', marginBottom: 28 }}>Indicative per-sq.ft tiers powered by our configurable estimation engine.</p>
-          <div className="stats-grid">
+        <section className="public-container ds-fade-in" style={{ padding: '48px 32px' }}>
+          <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 36px' }}>
+            <h2 className="serif-title" style={{ fontSize: 38, marginBottom: 8 }}>Transparent Turnkey Packages</h2>
+            <p style={{ color: 'var(--text-subtle)' }}>Every tier includes 2D floor planning, interactive 3D walkthrough, and formula-audited BOQ/BOM.</p>
+          </div>
+          <div className="grid-12">
             {[
-              { tier: 'Economy', rate: '₹1,150 / sqft', spec: 'Commercial MR/BWR Ply, Merino 0.8mm Laminate, Essential Hardware' },
-              { tier: 'Standard', rate: '₹1,450 / sqft', spec: 'Century BWP 710 Kitchen, HDHMR Wardrobes, Royale Luxury Emulsion', featured: true },
-              { tier: 'Premium', rate: '₹1,950 / sqft', spec: 'Fluted Teak Veneers, Rehau Acrylic Shutters, KalingaStone Quartz' },
-              { tier: 'Luxury', rate: '₹2,650 / sqft', spec: 'Italian Botticino Marble, PU Lacquer Finishes, Hafele Matrix Boxes' }
-            ].map((p) => (
-              <div key={p.tier} className="card" style={{ borderColor: p.featured ? 'var(--bronze)' : 'var(--border)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
-                <div>
-                  <span className={`badge ${p.featured ? 'badge-bronze' : 'badge-neutral'}`}>{p.tier}</span>
-                  <div className="num" style={{ fontSize: 24, fontWeight: 800, margin: '14px 0 8px' }}>{p.rate}</div>
-                  <p style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>{p.spec}</p>
+              { tier: 'Economy', rate: '₹1,150 / sq.ft', spec: 'Commercial Ply + Matte Laminate', items: ['2D & 3D Conceptual Views', 'Essential Modular Kitchen', 'Hinges & Channel Hardware', '5-Year Structural Warranty'] },
+              { tier: 'Standard', rate: '₹1,450 / sq.ft', spec: 'BWP 710 Ply + Merino Laminate', items: ['Full 2D/3D Walkthroughs', 'Quartz Kitchen Countertop', 'Gypsum False Ceiling + COBs', '10-Year BWP Warranty'], featured: true },
+              { tier: 'Premium', rate: '₹1,950 / sq.ft', spec: 'BWP + Veneer + Hafele Soft-Close', items: ['Custom Fluted Wood Panelling', 'Rehau Acrylic Kitchen Shutters', 'Profile LED & Smart Switches', 'Dedicated Site Supervisor'] },
+              { tier: 'Luxury', rate: '₹2,650 / sq.ft', spec: 'Italian Marble + PU + Automation', items: ['Botticino Marble & Oak Floors', 'Duco / Italian PU Lacquer', 'Smart Home Automation', 'Priority 45-Day Factory Delivery'] }
+            ].map((pkg) => (
+              <div key={pkg.tier} className="col-3 card ds-card-hover" style={{ borderColor: pkg.featured ? '#F36B32' : 'var(--border)', background: pkg.featured ? '#111111' : 'var(--white)', color: pkg.featured ? '#FFFFFF' : 'var(--charcoal)' }}>
+                <span className="badge badge-bronze" style={{ marginBottom: 10 }}>{pkg.tier}</span>
+                <div className="num" style={{ fontSize: 26, fontWeight: 800, marginBottom: 4 }}>{pkg.rate}</div>
+                <div style={{ fontSize: 12.5, color: pkg.featured ? '#C8C4BC' : 'var(--text-subtle)', marginBottom: 16 }}>{pkg.spec}</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
+                  {pkg.items.map((it) => (
+                    <div key={it} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                      <CheckCircle2 size={14} color="#FF9D25" /> {it}
+                    </div>
+                  ))}
                 </div>
-                <button className={`btn ${p.featured ? 'btn-bronze' : 'btn-secondary'}`} onClick={() => go('contact', '/contact')}>Request Estimate</button>
+                <button className={`btn ${pkg.featured ? 'btn-gradient' : 'btn-primary'}`} style={{ width: '100%' }} onClick={() => go('contact', '/contact')}>
+                  Get Quote
+                </button>
               </div>
             ))}
           </div>
         </section>
       )}
 
-      {/* ABOUT & FAQ */}
+      {/* CRAFT & PROCESS PAGE */}
       {section === 'about' && (
-        <section className="public-container" style={{ padding: '48px 32px 72px' }}>
-          <div className="grid-12">
-            <div className="col-6 card">
-              <h1 className="serif-title" style={{ fontSize: 32, marginBottom: 12 }}>About Aura Interiors</h1>
-              <p style={{ fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 14 }}>
-                Every dimension drawn in our 2D planner flows directly into interactive 3D walkthroughs and auditable BOQ/BOM schedules—eliminating hidden costs and site surprises.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {['IS:710 Marine Plywood & Zero-VOC Finishes', 'Dedicated Project Manager & Daily Site Progress Logs', 'Escrow-style Milestone Billing with GST Tax Invoices'].map((pt) => (
-                  <div key={pt} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 500 }}>
-                    <CheckCircle2 size={16} color="var(--success)" /> {pt}
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="col-6 card">
-              <h2 className="serif-title" style={{ fontSize: 26, marginBottom: 12 }}>Frequently Asked Questions</h2>
+        <section className="public-container ds-fade-in" style={{ padding: '48px 32px' }}>
+          <div className="card" style={{ padding: 36 }}>
+            <div className="ds-accent-bar" style={{ marginBottom: 12 }} />
+            <h2 className="serif-title" style={{ fontSize: 34, marginBottom: 10 }}>Our Turnkey Design & Execution Lifecycle</h2>
+            <p style={{ color: 'var(--text-muted)', maxWidth: 780, marginBottom: 24 }}>
+              DEZINE STREET integrates CRM, laser site surveys, 2D/3D studio visualization, automated BOQ/BOM estimation, GST quotations, work orders, procurement, and site quality assurance into one accountable workflow.
+            </p>
+            <div className="grid-12">
               {[
-                ['How accurate is the automated BOQ?', 'Quantities are computed directly from your room length, width, ceiling height, and placed 2D layout items with explicit wastage rules.'],
-                ['Can I review and revise my quotation?', 'Yes. Approved proposals remain immutable; any revision creates a clear versioned quote for your review.'],
-                ['How are milestone payments structured?', 'Payments follow verified milestones (10% Booking, 40% Factory Release, 30% Site Installation, 20% Handover) with GST invoices.']
-              ].map(([q, a]) => (
-                <div key={q} style={{ padding: '12px 0', borderBottom: '1px solid var(--border)' }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>{q}</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-subtle)' }}>{a}</div>
+                { step: '01', title: 'Consultation & Site Survey', desc: 'Capture property measurements, lifestyle needs & target budget.' },
+                { step: '02', title: '2D Planning & 3D Walkthrough', desc: 'Interactive spatial zoning, furniture placement & realistic lighting.' },
+                { step: '03', title: 'BOQ / BOM & GST Quotation', desc: 'Formula-audited quantities, transparent rates & digital customer approval.' },
+                { step: '04', title: 'Work Order, Execution & Handover', desc: 'Factory production, daily site reports, quality snagging & 10-year warranty.' }
+              ].map((s) => (
+                <div key={s.step} className="col-3" style={{ padding: 18, background: 'var(--ivory)', borderRadius: 12, border: '1px solid var(--border)' }}>
+                  <div className="num ds-gradient-text" style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>{s.step}</div>
+                  <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{s.title}</div>
+                  <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>{s.desc}</p>
                 </div>
               ))}
             </div>
@@ -649,51 +611,59 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
         </section>
       )}
 
-      {/* CONTACT / BOOK CONSULTATION */}
+      {/* CONSULTATION PAGE */}
       {section === 'contact' && (
-        <section className="public-container" style={{ padding: '48px 32px 72px' }}>
+        <section className="public-container ds-fade-in" style={{ padding: '48px 32px' }}>
           <div className="grid-12">
-            <div className="col-6 card">
-              <h1 className="serif-title" style={{ fontSize: 32, marginBottom: 8 }}>Book a Private Consultation</h1>
-              <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 20 }}>
-                Share your property details and a senior design architect will reach out within 24 hours.
+            <div className="col-5">
+              <div className="ds-accent-bar" style={{ marginBottom: 12 }} />
+              <h2 className="serif-title" style={{ fontSize: 34, marginBottom: 10 }}>Book Your Private Design Consultation</h2>
+              <p style={{ color: 'var(--text-muted)', marginBottom: 20 }}>
+                Submit your property details. Our architectural advisory team receives your enquiry directly in DEZINE STREET CRM.
               </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={16} color="#F36B32" /> Level 4, 100 Feet Road, Indiranagar, Bengaluru 560038</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Phone size={16} color="#F36B32" /> +91 80 4123 8900</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Mail size={16} color="#F36B32" /> concierge@dezinestreet.in</div>
+              </div>
+            </div>
+            <div className="col-7 card" style={{ padding: 28 }}>
               {enquiryResult && (
-                <div style={{ padding: '12px 14px', borderRadius: 10, background: enquiryResult.startsWith('Error') ? 'var(--danger-bg)' : 'var(--success-bg)', color: enquiryResult.startsWith('Error') ? 'var(--danger)' : 'var(--success)', marginBottom: 16, fontSize: 13.5, fontWeight: 600 }}>
+                <div style={{ padding: 12, background: 'var(--success-bg)', color: 'var(--success)', borderRadius: 10, marginBottom: 16, fontSize: 13.5, fontWeight: 600 }}>
                   {enquiryResult}
                 </div>
               )}
               <form onSubmit={submitEnquiry}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="form-group"><label className="form-label">Your Name</label><input className="form-input" required value={enquiry.name} onChange={(e) => setEnquiry({ ...enquiry, name: e.target.value })} /></div>
-                  <div className="form-group"><label className="form-label">Email</label><input type="email" className="form-input" required value={enquiry.email} onChange={(e) => setEnquiry({ ...enquiry, email: e.target.value })} /></div>
+                <div className="grid-12">
+                  <div className="col-6 form-group"><label className="form-label">Full Name</label><input className="form-input" required value={enquiry.name} onChange={(e) => setEnquiry({ ...enquiry, name: e.target.value })} /></div>
+                  <div className="col-6 form-group"><label className="form-label">Email Address</label><input type="email" className="form-input" required value={enquiry.email} onChange={(e) => setEnquiry({ ...enquiry, email: e.target.value })} /></div>
+                  <div className="col-6 form-group"><label className="form-label">Phone</label><input className="form-input" value={enquiry.phone} onChange={(e) => setEnquiry({ ...enquiry, phone: e.target.value })} /></div>
+                  <div className="col-6 form-group"><label className="form-label">City</label><input className="form-input" value={enquiry.city} onChange={(e) => setEnquiry({ ...enquiry, city: e.target.value })} /></div>
+                  <div className="col-4 form-group"><label className="form-label">Property Type</label><select className="form-select" value={enquiry.propertyType} onChange={(e) => setEnquiry({ ...enquiry, propertyType: e.target.value })}><option>Apartment</option><option>Villa</option><option>Penthouse</option><option>Commercial</option></select></div>
+                  <div className="col-4 form-group"><label className="form-label">Carpet Area (Sqft)</label><input type="number" className="form-input" value={enquiry.areaSqft} onChange={(e) => setEnquiry({ ...enquiry, areaSqft: Number(e.target.value) })} /></div>
+                  <div className="col-4 form-group"><label className="form-label">Target Budget (₹)</label><input type="number" className="form-input" value={enquiry.budget} onChange={(e) => setEnquiry({ ...enquiry, budget: Number(e.target.value) })} /></div>
+                  <div className="col-12 form-group"><label className="form-label">Vision & Requirements</label><textarea className="form-textarea" rows={3} value={enquiry.notes} onChange={(e) => setEnquiry({ ...enquiry, notes: e.target.value })} /></div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="form-group"><label className="form-label">Phone</label><input className="form-input" value={enquiry.phone} onChange={(e) => setEnquiry({ ...enquiry, phone: e.target.value })} /></div>
-                  <div className="form-group"><label className="form-label">Property Type</label><select className="form-select" value={enquiry.propertyType} onChange={(e) => setEnquiry({ ...enquiry, propertyType: e.target.value })}><option>Apartment</option><option>Villa</option><option>Independent House</option><option>Commercial</option></select></div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div className="form-group"><label className="form-label">Carpet Area (sq.ft)</label><input type="number" className="form-input" value={enquiry.areaSqft} onChange={(e) => setEnquiry({ ...enquiry, areaSqft: e.target.value })} /></div>
-                  <div className="form-group"><label className="form-label">Target Budget (₹)</label><input type="number" className="form-input" value={enquiry.budget} onChange={(e) => setEnquiry({ ...enquiry, budget: e.target.value })} /></div>
-                </div>
-                <div className="form-group"><label className="form-label">Project Notes</label><textarea className="form-textarea" rows={3} value={enquiry.notes} onChange={(e) => setEnquiry({ ...enquiry, notes: e.target.value })} /></div>
-                <button type="submit" className="btn btn-bronze">Request Consultation</button>
+                <button type="submit" className="btn btn-gradient">Submit Consultation Request →</button>
               </form>
-            </div>
-            <div className="col-6 card" style={{ background: 'var(--charcoal)', color: 'var(--ivory)' }}>
-              <h2 className="serif-title" style={{ fontSize: 28, marginBottom: 14 }}>Bengaluru Experience Studio</h2>
-              <p style={{ color: '#D2CEC4', fontSize: 14, marginBottom: 24 }}>
-                Visit our material library to inspect BWP marine ply samples, natural veneers, Carrara quartz slabs, and smart lighting demos.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={17} color="#A88A63" /> Level 4, 100 Feet Road, Indiranagar, Bengaluru</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Phone size={17} color="#A88A63" /> +91 80 4123 8900</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Mail size={17} color="#A88A63" /> concierge@aurainteriors.in</div>
-              </div>
             </div>
           </div>
         </section>
       )}
+
+      {/* Official DEZINE STREET Footer */}
+      <footer style={{ background: '#111111', color: '#C8C4BC', padding: '40px 0', marginTop: 40, borderTop: '1px solid rgba(255, 157, 37, 0.2)' }}>
+        <div className="public-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18 }}>
+          <DezineLogo size={38} dark showTagline />
+          <div style={{ fontSize: 12.5, color: '#9A9890' }}>
+            Architecture · Interior Design · 3D Visualization · Modular Interiors · Turnkey Execution
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button className="btn btn-sm" style={{ background: '#242321', color: '#FFFFFF' }} onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
+            <button className="btn btn-sm" style={{ background: '#242321', color: '#FFD23F' }} onClick={() => openPortalAuth('admin')}>Admin Login</button>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

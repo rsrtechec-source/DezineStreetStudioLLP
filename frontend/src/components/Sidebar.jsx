@@ -1,4 +1,5 @@
 import React from 'react';
+import DezineLogo from './DezineLogo';
 import {
   LayoutDashboard,
   Building2,
@@ -198,14 +199,9 @@ export default function Sidebar({
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
       <div className="sidebar-header">
         <div className="brand-badge" onClick={() => handleSelect('Overview')}>
-          <div className="brand-logo-icon">
-            <Building2 size={18} />
-          </div>
+          <DezineLogo size={34} dark compact={collapsed} />
           {!collapsed && (
-            <div>
-              <div className="brand-title">AURA INTERIORS</div>
-              <span className="brand-sub">{isCustomer ? 'Client Concierge' : 'Studio ERP'}</span>
-            </div>
+            <span className="brand-sub" style={{ marginLeft: -4 }}>{isCustomer ? 'Client Concierge' : 'Studio ERP'}</span>
           )}
         </div>
 

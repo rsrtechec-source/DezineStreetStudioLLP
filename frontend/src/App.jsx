@@ -145,7 +145,7 @@ export default function App() {
     const onPop = () => {
       const p = window.location.pathname || '/';
       setCurrentPath(p);
-      if (['/', '/gallery', '/packages', '/about', '/contact', '/login', '/register', '/forgot-password', '/admin/login'].includes(p)) {
+      if (['/', '/gallery', '/packages', '/about', '/contact', '/auth', '/login', '/register', '/forgot-password', '/admin/login'].includes(p)) {
         setShowPublicSite(true);
       }
     };
@@ -288,6 +288,7 @@ export default function App() {
               <AdminDashboard
                 data={data}
                 user={user}
+                api={api}
                 onOpenProject={openProjectWorkspace}
                 onOpenCreateProject={() => setIsCreateProjOpen(true)}
                 onOpenCreateCustomer={() => setIsAddCustomerOpen(true)}
@@ -304,6 +305,7 @@ export default function App() {
               <AdminDashboard
                 data={data}
                 user={user}
+                api={api}
                 onOpenProject={openProjectWorkspace}
                 onOpenCreateProject={() => setIsCreateProjOpen(true)}
                 onOpenCreateCustomer={() => setIsAddCustomerOpen(true)}
@@ -513,7 +515,7 @@ export default function App() {
             boxShadow: 'var(--shadow-lg)'
           }}
         >
-          <Bot size={18} color="#A88A63" /> Aura AI
+          <Bot size={18} color="#FF9D25" /> DEZINE AI
         </button>
       )}
 

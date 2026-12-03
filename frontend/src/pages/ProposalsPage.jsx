@@ -244,7 +244,7 @@ export default function ProposalsPage({ project, projects = [], proposals = [], 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid var(--charcoal)', paddingBottom: 20, marginBottom: 22 }}>
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--bronze)', textTransform: 'uppercase' }}>
-                    AURA INTERIORS DESIGN & TURNKEY STUDIO
+                    DEZINE STREET · DESIGN. VISUALIZE. ESTIMATE. EXECUTE.
                   </div>
                   <h2 className="serif-title" style={{ fontSize: 28, marginTop: 4 }}>{activeProp.title}</h2>
                   <div style={{ fontSize: 12.5, color: 'var(--text-subtle)', marginTop: 4 }}>

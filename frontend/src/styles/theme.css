@@ -3,14 +3,19 @@
   --font-heading: 'Manrope', 'Inter', sans-serif;
   --font-serif: 'DM Serif Display', Georgia, serif;
 
-  /* INTERIO360 Brand Colour System */
+  /* DEZINE STREET Official Brand Colour System */
+  --ds-gradient: linear-gradient(135deg, #F36B32 0%, #FF9D25 52%, #FFD23F 100%);
+  --ds-orange: #F36B32;
+  --ds-amber: #FF9D25;
+  --ds-gold: #FFD23F;
+  --dark: #111111;
   --ivory: #F7F5F0;
   --white: #FFFFFF;
-  --charcoal: #252522;
-  --charcoal-deep: #191917;
-  --bronze: #A88A63;
-  --bronze-dark: #8D714D;
-  --bronze-soft: #F4EFE7;
+  --charcoal: #242321;
+  --charcoal-deep: #111111;
+  --bronze: #B89A70;
+  --bronze-dark: #9B7847;
+  --bronze-soft: #FBF4E8;
   --taupe: #B8A995;
   --sage: #89917D;
   --sage-soft: #EFF2EC;
@@ -327,7 +332,8 @@ html, body {
   gap: 10px;
 }
 
-.public-mobile-toggle {
+.public-mobile-toggle,
+.btn-icon.public-mobile-toggle {
   display: none;
 }
 
@@ -366,11 +372,17 @@ html, body {
   gap: 20px;
 }
 
-.col-12 { grid-column: span 12; }
-.col-8 { grid-column: span 8; }
-.col-6 { grid-column: span 6; }
-.col-4 { grid-column: span 4; }
-.col-3 { grid-column: span 3; }
+.col-12 { grid-column: span 12; min-width: 0; }
+.col-10 { grid-column: span 10; min-width: 0; }
+.col-9 { grid-column: span 9; min-width: 0; }
+.col-8 { grid-column: span 8; min-width: 0; }
+.col-7 { grid-column: span 7; min-width: 0; }
+.col-6 { grid-column: span 6; min-width: 0; }
+.col-5 { grid-column: span 5; min-width: 0; }
+.col-4 { grid-column: span 4; min-width: 0; }
+.col-3 { grid-column: span 3; min-width: 0; }
+.col-2 { grid-column: span 2; min-width: 0; }
+.col-1 { grid-column: span 1; min-width: 0; }
 
 .stats-grid {
   display: grid;
@@ -888,19 +900,37 @@ html, body {
   padding: 0 32px;
 }
 
+.public-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.public-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ── RESPONSIVE BREAKPOINTS (1024px TABLET, 768px/390px MOBILE) ────────── */
 @media (max-width: 1180px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-shell { grid-template-columns: 1fr; }
-  .col-8, .col-6, .col-4, .col-3 { grid-column: span 12; }
+  .col-10, .col-9, .col-8, .col-7, .col-6, .col-5, .col-4, .col-3, .col-2 { grid-column: span 12; }
   .hide-sm { display: none; }
   .topbar-search-btn { min-width: 0; }
   .topbar-project-select { width: 140px; }
 }
 
-@media (max-width: 900px) {
-  .public-nav-links, .public-nav-actions { display: none; }
-  .public-mobile-toggle { display: inline-flex; }
+@media (max-width: 1024px) {
+  .public-nav-links, .public-nav-actions { display: none !important; }
+  .public-mobile-toggle { display: inline-flex !important; }
+}
+
+@media (max-width: 540px) {
+  .ds-logo-tagline { display: none; }
 }
 
 @media (max-width: 860px) {
@@ -916,6 +946,93 @@ html, body {
   .page-body { padding: 18px 14px 48px; }
   .stats-grid { grid-template-columns: 1fr; }
   .public-container { padding: 0 16px; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+}
+
+/* ── DEZINE STREET PREMIUM BRAND UTILITIES ───────────────────────────────── */
+.ds-gradient-text {
+  background: var(--ds-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.btn-gradient {
+  background: var(--ds-gradient);
+  color: #111111;
+  font-weight: 700;
+  border: none;
+  box-shadow: 0 6px 20px rgba(243, 107, 50, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-gradient:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(243, 107, 50, 0.38);
+  filter: brightness(1.04);
+}
+
+.ds-card-hover {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.ds-card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-lg);
+  border-color: rgba(243, 107, 50, 0.38);
+}
+
+.ds-img-zoom img {
+  transition: transform 0.55s ease;
+}
+
+.ds-img-zoom:hover img {
+  transform: scale(1.04);
+}
+
+.ds-accent-bar {
+  height: 3px;
+  width: 54px;
+  border-radius: 99px;
+  background: var(--ds-gradient);
+}
+
+.ds-auth-split {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  min-height: calc(100vh - 74px);
+}
+
+.ds-auth-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+@media (max-width: 960px) {
+  .ds-auth-split { grid-template-columns: 1fr; }
+  .ds-auth-split-visual { min-height: 280px !important; }
+  .ds-auth-cards { grid-template-columns: 1fr; }
+}
+
+@keyframes dsFadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ds-fade-in {
+  animation: dsFadeUp 0.4s ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-fade-in, .ds-card-hover, .ds-img-zoom img, .btn-gradient {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 @media print {

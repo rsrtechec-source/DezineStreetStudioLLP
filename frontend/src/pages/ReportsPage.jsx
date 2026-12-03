@@ -23,7 +23,7 @@ export default function ReportsPage({ api, notify }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'Aura_Interiors_Profitability_Report.csv';
+    a.download = 'Dezine_Street_Profitability_Report.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
