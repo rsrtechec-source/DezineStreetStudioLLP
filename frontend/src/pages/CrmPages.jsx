@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   UserPlus, Phone, Mail, MapPin, Calendar, ClipboardCheck, CheckCircle2,
-  AlertTriangle, MessageSquare, ArrowRight, Plus, Clock, Building2, Filter
+  AlertTriangle, MessageSquare, ArrowRight, Plus, Clock, Building2, Filter, Share2
 } from 'lucide-react';
 import { PageHeader, StatCard, StatusBadge, formatINR } from '../components/UI';
+import MetaImportModal from '../components/MetaImportModal';
 
 const CRM_STAGES = [
   'NEW',
@@ -25,6 +26,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
   const [search, setSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [showAdd, setShowAdd] = useState(false);
+  const [showMetaModal, setShowMetaModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [dupLeadModal, setDupLeadModal] = useState(null);
   const [editLeadModal, setEditLeadModal] = useState(null);
@@ -236,9 +238,10 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
         title="CRM & Lead Pipeline"
         subtitle="Full-lifecycle lead capture, duplicate protection, follow-up logs, site visits & customer conversion."
         actions={
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className={`btn btn-sm ${view === 'kanban' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setView('kanban')}>Kanban Pipeline</button>
             <button className={`btn btn-sm ${view === 'table' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setView('table')}>Table View</button>
+            <button className="btn btn-primary btn-sm" onClick={() => setShowMetaModal(true)}><Share2 size={14} /> Import from Meta</button>
             <button className="btn btn-bronze btn-sm" onClick={() => setShowAdd(!showAdd)}><UserPlus size={14} /> Add Lead</button>
           </div>
         }
@@ -484,6 +487,18 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
       )}
 
       {/* Duplicate Lead Warning Modal */}
+      {showMetaModal && (
+        <MetaImportModal
+          api={api}
+          notify={notify}
+          onClose={() => setShowMetaModal(false)}
+          onImported={async () => {
+            await loadLeads();
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
+
       {dupLeadModal && (
         <div className="modal-backdrop" onClick={() => setDupLeadModal(null)}>
           <div className="modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>

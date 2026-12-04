@@ -52,7 +52,17 @@ model Lead {
   areaSqft            Float          @default(0)
   budget              Float          @default(0)
   source              String         @default("Website")
+  sourcePlatform      String?
   campaign            String?
+  metaLeadId          String?
+  metaPageId          String?
+  metaFormId          String?
+  metaAdId            String?
+  metaCampaignId      String?
+  metaCreatedAt       DateTime?
+  importStatus        String?
+  importedAt          DateTime?
+  businessScope       String         @default("default")
   stage               String         @default("NEW") // NEW, CONTACTED, SITE_VISIT_SCHEDULED, SITE_VISIT_COMPLETED, QUALIFIED, QUOTATION_SENT, NEGOTIATION, WON, CONVERTED, LOST
   priority            String         @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
   score               Int            @default(50)
@@ -71,9 +81,105 @@ model Lead {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
+  @@unique([businessScope, metaLeadId])
   @@index([email])
   @@index([normalizedPhone])
   @@index([stage])
+  @@index([source, sourcePlatform])
+  @@index([metaPageId, metaFormId])
+}
+
+model MetaIntegration {
+  id                     String             @id @default(cuid())
+  businessScope          String             @default("default")
+  businessId             String?
+  accountId              String
+  accountName            String
+  connectionStatus       String             @default("CONNECTED") // DISCONNECTED, CONNECTED, EXPIRED, SANDBOX_DEMO
+  encryptedAccessToken   String?
+  tokenExpiresAt         DateTime?
+  grantedPermissionsJson Json?
+  lastSyncAt             DateTime?
+  createdById            String?
+  pages                  MetaPage[]
+  mappings               MetaFieldMapping[]
+  syncLogs               MetaSyncLog[]
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@index([businessScope, connectionStatus])
+}
+
+model MetaPage {
+  id                  String           @id @default(cuid())
+  integrationId       String
+  integration         MetaIntegration  @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  pageId              String
+  pageName            String
+  instagramAccountId  String?
+  instagramUsername   String?
+  adAccountId         String?
+  authorizationStatus String           @default("AUTHORIZED") // AUTHORIZED, PERMISSION_REQUIRED, REVOKED
+  encryptedPageToken  String?
+  webhookSubscribed   Boolean          @default(false)
+  leadSources         MetaLeadSource[]
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@unique([integrationId, pageId])
+  @@index([pageId])
+}
+
+model MetaLeadSource {
+  id           String   @id @default(cuid())
+  pageId       String
+  page         MetaPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  metaPageId   String
+  formId       String
+  formName     String
+  adAccountId  String?
+  campaignId   String?
+  campaignName String?
+  isEnabled    Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([pageId, formId])
+}
+
+model MetaFieldMapping {
+  id            String          @id @default(cuid())
+  integrationId String
+  integration   MetaIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  formId        String?
+  metaFieldName String
+  crmFieldName  String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([integrationId, metaFieldName])
+}
+
+model MetaSyncLog {
+  id                String          @id @default(cuid())
+  integrationId     String
+  integration       MetaIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  pageName          String?
+  campaignName      String?
+  formName          String?
+  syncType          String          @default("MANUAL") // MANUAL, WEBHOOK, RETRY
+  recordsFetched    Int             @default(0)
+  recordsImported   Int             @default(0)
+  recordsSkipped    Int             @default(0)
+  recordsFailed     Int             @default(0)
+  status            String          @default("COMPLETED") // RUNNING, COMPLETED, PARTIAL, FAILED
+  errorMessage      String?
+  failedRecordsJson Json?
+  importedBy        String?
+  startedAt         DateTime        @default(now())
+  completedAt       DateTime?
+
+  @@index([integrationId, startedAt])
 }
 
 model LeadActivity {

@@ -14,6 +14,7 @@ import { auth, JWT_SECRET, recordAudit, accessibleProject } from './middleware/a
 import { STAFF_ROLES, makeDocNumber } from './utils/roles.js';
 import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from './utils/normalize.js';
 import crmRoutes from './routes/crmRoutes.js';
+import metaRoutes from './routes/metaRoutes.js';
 import workOrderRoutes from './routes/workOrderRoutes.js';
 import partnerRoutes from './routes/partnerRoutes.js';
 import labourRoutes from './routes/labourRoutes.js';
@@ -35,7 +36,12 @@ const prisma = new PrismaClient();
 
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(',') || true }));
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({
+  limit: '15mb',
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(morgan('dev'));
 app.use('/uploads', express.static(uploadsDir));
 
@@ -1511,6 +1517,7 @@ Clearly mark AI cost/quantity estimates as advisory suggestions subject to BOQ e
 
 // ── MODULAR ENTERPRISE ERP ROUTERS ─────────────────────────────────────────────
 app.use('/api/crm', crmRoutes);
+app.use('/api/meta', metaRoutes);
 app.use('/api', workOrderRoutes);
 app.use('/api/partners', partnerRoutes);
 app.use('/api/labour', labourRoutes);
