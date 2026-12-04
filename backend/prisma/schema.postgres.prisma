@@ -45,6 +45,7 @@ model Lead {
   name                String
   email               String
   phone               String?
+  normalizedPhone     String?
   city                String?
   propertyType        String         @default("Apartment")
   propertyAddress     String?
@@ -62,24 +63,37 @@ model Lead {
   competitor          String?
   notes               String?
   convertedCustomerId String?
+  convertedProjectId  String?
+  statusUpdatedAt     DateTime?
+  statusUpdatedBy     String?
   activities          LeadActivity[]
   siteVisits          SiteVisit[]
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
+
+  @@index([email])
+  @@index([normalizedPhone])
+  @@index([stage])
 }
 
 model LeadActivity {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   leadId           String
-  lead             Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead             Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  projectId        String?
   userId           String?
-  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  activityType     String   @default("CALL") // CALL, WHATSAPP, EMAIL, MEETING, FOLLOW_UP, NOTE
+  user             User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  activityType     String    @default("CALL") // CALL, WHATSAPP, EMAIL, MEETING, FOLLOW_UP, NOTE
   subject          String
   notes            String?
+  scheduledAt      String?
   nextFollowUpDate String?
+  status           String    @default("PENDING") // PENDING, COMPLETED, CANCELLED
+  completedAt      DateTime?
   outcome          String?
-  createdAt        DateTime @default(now())
+  createdAt        DateTime  @default(now())
+
+  @@index([leadId, status])
 }
 
 model SiteVisit {
@@ -146,6 +160,7 @@ model Project {
   progressPct        Int                 @default(10)
   customerId         String
   customer           User                @relation("CustomerProjects", fields: [customerId], references: [id])
+  leadId             String?
   propertyId         String?
   property           Property?           @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   assignedDesignerId String?
@@ -184,6 +199,9 @@ model Project {
   excelExports       ExcelExportLog[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+
+  @@index([customerId])
+  @@index([leadId])
 }
 
 model ProjectRequirement {

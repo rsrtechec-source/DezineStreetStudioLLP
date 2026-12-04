@@ -507,4 +507,126 @@ test('INTERIO360 Security, Isolation, Estimation, Proposal & Payment Suite', asy
     const badProj = await req('/api/projects/nonexistent-id-999/costing', {}, adminToken);
     assert.equal(badProj.status, 404);
   });
+
+  await t.test('20. Duplicate Lead normalization, existingLead payload, allowDuplicate & public idempotency', async () => {
+    const uniq = Date.now();
+    const rawEmail = `  DupCheck.${uniq}@Example.COM  `;
+    const phoneA = `+91 99887-${String(uniq).slice(-5)}`;
+    const phoneB = `99887${String(uniq).slice(-5)}`;
+
+    const l1 = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: '  Priya Nair  ', email: rawEmail, phone: phoneA, city: 'Bengaluru', propertyType: 'Apartment' })
+    }, adminToken);
+    assert.equal(l1.status, 201);
+    assert.equal(l1.body.email, `dupcheck.${uniq}@example.com`);
+
+    // Same phone in different format -> 409 with existingLead
+    const l2 = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Priya Nair', email: `other.${uniq}@example.com`, phone: phoneB, propertyType: 'Villa' })
+    }, adminToken);
+    assert.equal(l2.status, 409);
+    assert.equal(l2.body.existingLead.id, l1.body.id);
+
+    // Genuine separate project enquiry with allowDuplicate: true -> 201
+    const l3 = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Priya Nair', email: `dupcheck.${uniq}@example.com`, phone: phoneB, propertyType: 'Villa', allowDuplicate: true })
+    }, adminToken);
+    assert.equal(l3.status, 201);
+
+    // Public enquiry burst idempotency
+    const pubEmail = `pub.burst.${uniq}@example.com`;
+    const pubPhone = `98000${String(uniq).slice(-5)}`;
+    const p1 = await req('/api/public/enquiries', { method: 'POST', body: JSON.stringify({ name: 'Burst Test', email: pubEmail, phone: pubPhone }) });
+    const p2 = await req('/api/public/enquiries', { method: 'POST', body: JSON.stringify({ name: 'Burst Test', email: pubEmail, phone: pubPhone }) });
+    assert.equal(p1.status, 201);
+    assert.equal(p2.status, 200);
+    assert.equal(p2.body.lead.id, p1.body.lead.id);
+  });
+
+  await t.test('21. Duplicate Project scoped per customer & double-conversion guard (409)', async () => {
+    const uniq = Date.now();
+    const sharedProjName = `Skyline Penthouse ${uniq}`;
+
+    // Customer A creates project -> 201
+    const pa1 = await req('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: sharedProjName, location: 'Indiranagar', areaSqft: 1500 })
+    }, custAToken);
+    assert.equal(pa1.status, 201);
+
+    // Customer A creates identical project name & location -> 409
+    const pa2 = await req('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: `  ${sharedProjName.toLowerCase()}  `, location: 'indiranagar', areaSqft: 1500 })
+    }, custAToken);
+    assert.equal(pa2.status, 409);
+    assert.equal(pa2.body.existingProject.id, pa1.body.id);
+
+    // Customer B CAN create a project with the exact same name -> 201
+    const pb1 = await req('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: sharedProjName, location: 'Indiranagar', areaSqft: 1500 })
+    }, custBToken);
+    assert.equal(pb1.status, 201);
+
+    // Double lead conversion blocked with 409
+    const leadRes = await req('/api/crm/leads', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Conv Guard', email: `convguard.${uniq}@example.com`, phone: `97${String(uniq).slice(-8)}` })
+    }, adminToken);
+    assert.equal(leadRes.status, 201);
+    const conv1 = await req(`/api/leads/${leadRes.body.id}/convert`, { method: 'POST' }, adminToken);
+    assert.equal(conv1.status, 200);
+    const conv2 = await req(`/api/leads/${leadRes.body.id}/convert`, { method: 'POST' }, adminToken);
+    assert.equal(conv2.status, 409);
+
+    // Converting a converted lead back to NEW -> 409
+    const revert = await req(`/api/crm/leads/${leadRes.body.id}`, { method: 'PATCH', body: JSON.stringify({ stage: 'NEW' }) }, adminToken);
+    assert.equal(revert.status, 409);
+  });
+
+  await t.test('22. Whitespace-trimmed Search, Pagination, LOST validation & Activity persistence', async () => {
+    const searchName = await req('/api/crm/leads?search=%20%20siddharth%20%20', {}, adminToken);
+    assert.equal(searchName.status, 200);
+    assert.ok(searchName.body.length >= 1);
+
+    const paged = await req('/api/crm/leads?page=1&limit=2', {}, adminToken);
+    assert.equal(paged.status, 200);
+    assert.ok(paged.body.length <= 2);
+
+    const leadId = searchName.body[0].id;
+    const lostNoReason = await req(`/api/crm/leads/${leadId}`, { method: 'PATCH', body: JSON.stringify({ stage: 'LOST' }) }, adminToken);
+    assert.equal(lostNoReason.status, 400);
+
+    const act = await req(`/api/crm/leads/${leadId}/activities`, {
+      method: 'POST',
+      body: JSON.stringify({ activityType: 'FOLLOW_UP', subject: 'QA Persistence Check', scheduledAt: '2026-12-12 15:00' })
+    }, adminToken);
+    assert.equal(act.status, 201);
+    assert.equal(act.body.status, 'PENDING');
+
+    const done = await req(`/api/crm/activities/${act.body.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'COMPLETED', outcome: 'Client confirmed callback' })
+    }, adminToken);
+    assert.equal(done.status, 200);
+    assert.equal(done.body.status, 'COMPLETED');
+  });
+
+  await t.test('23. Dashboard CRM Analytics & Project Progress/Status synchronization', async () => {
+    const [allLeads, analytics] = await Promise.all([
+      req('/api/crm/leads', {}, adminToken),
+      req('/api/crm/analytics', {}, adminToken)
+    ]);
+    assert.equal(analytics.status, 200);
+    assert.equal(analytics.body.totalLeads, allLeads.body.length);
+
+    const expectedOpenPipeline = allLeads.body
+      .filter((l) => !['LOST', 'CONVERTED'].includes(l.stage))
+      .reduce((s, l) => s + (l.budget || 0), 0);
+    assert.equal(analytics.body.pipelineValue, expectedOpenPipeline);
+  });
 });

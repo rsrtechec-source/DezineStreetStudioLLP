@@ -50,11 +50,14 @@ export default function AdminDashboard({
   const { metrics = {}, charts = {}, projects = [], lowStockMaterials = [], auditLogs = [] } = data;
 
   const filteredProjects = projects.filter((p) => {
+    const q = search.trim().toLowerCase();
     const matchesSearch =
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.projectNumber?.toLowerCase().includes(search.toLowerCase()) ||
-      p.customer?.name?.toLowerCase().includes(search.toLowerCase()) ||
-      p.location?.toLowerCase().includes(search.toLowerCase());
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.projectNumber?.toLowerCase().includes(q) ||
+      p.customer?.name?.toLowerCase().includes(q) ||
+      p.location?.toLowerCase().includes(q) ||
+      p.status?.toLowerCase().includes(q);
     const matchesStatus = filterStatus === 'ALL' || p.status === filterStatus;
     return matchesSearch && matchesStatus;
   });

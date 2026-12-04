@@ -11,7 +11,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { auth, JWT_SECRET, recordAudit, accessibleProject } from './middleware/auth.js';
-import { STAFF_ROLES } from './utils/roles.js';
+import { STAFF_ROLES, makeDocNumber } from './utils/roles.js';
+import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from './utils/normalize.js';
 import crmRoutes from './routes/crmRoutes.js';
 import workOrderRoutes from './routes/workOrderRoutes.js';
 import partnerRoutes from './routes/partnerRoutes.js';
@@ -53,6 +54,12 @@ const safeUser = (u) => ({
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'aura-interiors-api', timestamp: new Date().toISOString() }));
 
 app.post('/api/public/enquiries', async (req, res) => {
+  const preCleaned = {
+    ...req.body,
+    name: typeof req.body?.name === 'string' ? req.body.name.trim() : req.body?.name,
+    email: typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : req.body?.email,
+    phone: typeof req.body?.phone === 'string' ? req.body.phone.trim() : req.body?.phone
+  };
   const schema = z.object({
     name: z.string().min(2),
     email: z.string().email(),
@@ -63,12 +70,49 @@ app.post('/api/public/enquiries', async (req, res) => {
     budget: z.coerce.number().nonnegative().optional(),
     notes: z.string().optional()
   });
-  const parsed = schema.safeParse(req.body);
+  const parsed = schema.safeParse(preCleaned);
   if (!parsed.success) return res.status(400).json({ message: 'Please enter a valid name and email address.' });
+
+  const emailNorm = normalizeEmail(parsed.data.email);
+  const phoneNorm = normalizePhone(parsed.data.phone);
+  const idemKey = `pub-enq:${emailNorm}:${phoneNorm}:${normalizeText(parsed.data.propertyType)}`;
+  const cached = getIdempotentResult(idemKey);
+  if (cached) return res.status(cached.status).json(cached.body);
+
+  // Check if an identical open enquiry already exists within last 24h
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const existingOpen = await prisma.lead.findFirst({
+    where: {
+      createdAt: { gte: since },
+      stage: { notIn: ['LOST', 'CONVERTED'] },
+      OR: [
+        { email: emailNorm },
+        ...(phoneNorm.length >= 7 ? [{ normalizedPhone: phoneNorm }] : [])
+      ]
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  if (existingOpen) {
+    await prisma.leadActivity.create({
+      data: {
+        leadId: existingOpen.id,
+        activityType: 'FOLLOW_UP',
+        subject: 'Repeat Website Consultation Enquiry',
+        notes: parsed.data.notes || `Client re-submitted enquiry for ${parsed.data.propertyType || existingOpen.propertyType}`,
+        status: 'PENDING'
+      }
+    });
+    const resp = { lead: existingOpen, message: 'Thank you! Your enquiry is already registered and updated for our design team.' };
+    setIdempotentResult(idemKey, 200, resp);
+    return res.status(200).json(resp);
+  }
 
   const lead = await prisma.lead.create({
     data: {
       ...parsed.data,
+      email: emailNorm,
+      normalizedPhone: phoneNorm || null,
       source: 'Public Website',
       stage: 'NEW'
     }
@@ -341,12 +385,32 @@ app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGE
   const lead = await prisma.lead.findUnique({ where: { id: req.params.id } });
   if (!lead) return res.status(404).json({ message: 'Lead not found' });
 
+  if (lead.stage === 'CONVERTED' || lead.convertedProjectId) {
+    return res.status(409).json({
+      message: 'This lead has already been converted into a project.',
+      projectId: lead.convertedProjectId
+    });
+  }
+
+  const existingLinked = await prisma.project.findFirst({ where: { leadId: lead.id } });
+  if (existingLinked) {
+    await prisma.lead.update({
+      where: { id: lead.id },
+      data: { stage: 'CONVERTED', convertedProjectId: existingLinked.id }
+    });
+    return res.status(409).json({
+      message: 'A project already exists for this lead.',
+      projectId: existingLinked.id
+    });
+  }
+
   const result = await prisma.$transaction(async (tx) => {
-    let customer = await tx.user.findUnique({ where: { email: lead.email.toLowerCase() } });
+    const emailNorm = normalizeEmail(lead.email);
+    let customer = await tx.user.findUnique({ where: { email: emailNorm } });
     if (!customer) {
       const passwordHash = await bcrypt.hash('Password123!', 12);
       customer = await tx.user.create({
-        data: { name: lead.name, email: lead.email.toLowerCase(), phone: lead.phone, city: lead.city, passwordHash, role: 'CUSTOMER' }
+        data: { name: lead.name, email: emailNorm, phone: lead.phone, city: lead.city, passwordHash, role: 'CUSTOMER' }
       });
     }
     const property = await tx.property.create({
@@ -354,6 +418,7 @@ app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGE
         customerId: customer.id,
         name: `${lead.name} ${lead.propertyType}`,
         propertyType: lead.propertyType,
+        address: lead.propertyAddress || null,
         city: lead.city || 'Bengaluru',
         builtUpArea: lead.areaSqft || 1200,
         carpetArea: Math.round((lead.areaSqft || 1200) * 0.8)
@@ -361,7 +426,7 @@ app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGE
     });
     const project = await tx.project.create({
       data: {
-        projectNumber: `INT-2026-${Math.floor(200 + Math.random() * 799)}`,
+        projectNumber: makeDocNumber('INT'),
         name: `${lead.name} — ${lead.propertyType} Interiors`,
         propertyType: lead.propertyType,
         location: lead.city || 'Bengaluru',
@@ -369,12 +434,19 @@ app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGE
         budget: lead.budget || 850000,
         status: 'REQUIREMENT_GATHERING',
         customerId: customer.id,
+        leadId: lead.id,
         propertyId: property.id
       }
     });
     const updatedLead = await tx.lead.update({
       where: { id: lead.id },
-      data: { stage: 'CONVERTED', convertedCustomerId: customer.id }
+      data: {
+        stage: 'CONVERTED',
+        convertedCustomerId: customer.id,
+        convertedProjectId: project.id,
+        statusUpdatedAt: new Date(),
+        statusUpdatedBy: req.user.name
+      }
     });
     return { customer: safeUser(customer), property, project, lead: updatedLead };
   });
@@ -596,8 +668,12 @@ app.delete('/api/properties/:id', auth(), async (req, res) => {
 
 // ── PROJECTS & REQUIREMENT WIZARD ──────────────────────────────────────────────
 app.get('/api/projects', auth(), async (req, res) => {
-  const where = req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {};
-  const projects = await prisma.project.findMany({
+  const { search, status } = req.query;
+  const where = {
+    ...(req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {}),
+    ...(status && status !== 'ALL' ? { status: String(status) } : {})
+  };
+  let projects = await prisma.project.findMany({
     where,
     include: {
       customer: { select: { id: true, name: true, email: true } },
@@ -607,10 +683,26 @@ app.get('/api/projects', auth(), async (req, res) => {
     },
     orderBy: { createdAt: 'desc' }
   });
+  if (search) {
+    const q = normalizeText(search);
+    projects = projects.filter(
+      (p) =>
+        normalizeText(p.name).includes(q) ||
+        normalizeText(p.projectNumber).includes(q) ||
+        normalizeText(p.location).includes(q) ||
+        normalizeText(p.status).includes(q) ||
+        normalizeText(p.customer?.name).includes(q)
+    );
+  }
   res.json(projects);
 });
 
 app.post('/api/projects', auth(), async (req, res) => {
+  const preCleaned = {
+    ...req.body,
+    name: typeof req.body?.name === 'string' ? req.body.name.trim() : req.body?.name,
+    location: typeof req.body?.location === 'string' ? req.body.location.trim() : req.body?.location
+  };
   const schema = z.object({
     name: z.string().min(2),
     propertyType: z.string().default('Apartment'),
@@ -621,6 +713,8 @@ app.post('/api/projects', auth(), async (req, res) => {
     packageTier: z.string().optional(),
     propertyId: z.string().optional(),
     customerId: z.string().optional(),
+    leadId: z.string().optional(),
+    allowDuplicate: z.boolean().optional(),
     rooms: z.array(z.object({
       name: z.string().min(1),
       roomType: z.string().optional(),
@@ -630,13 +724,41 @@ app.post('/api/projects', auth(), async (req, res) => {
     })).optional(),
     requirements: z.any().optional()
   });
-  const p = schema.safeParse(req.body);
+  const p = schema.safeParse(preCleaned);
   if (!p.success) return res.status(400).json({ message: 'Invalid project payload' });
 
   const customerId = req.user.role === 'CUSTOMER' ? req.user.id : p.data.customerId;
   if (!customerId) return res.status(400).json({ message: 'Customer ID required' });
 
-  const projectNumber = `INT-2026-${Math.floor(100 + Math.random() * 899)}`;
+  const normName = normalizeText(p.data.name);
+  const normLoc = normalizeText(p.data.location || 'Bengaluru');
+  const idemHeader = req.headers['x-idempotency-key'];
+  const idemKey = idemHeader ? `proj:${req.user.id}:${idemHeader}` : null;
+  const cached = idemKey ? getIdempotentResult(idemKey) : null;
+  if (cached && !p.data.allowDuplicate) {
+    return res.status(cached.status).json(cached.body);
+  }
+
+  // Business-level duplicate detection scoped per customer / lead / property (NOT global project name)
+  if (!p.data.allowDuplicate) {
+    const custProjects = await prisma.project.findMany({ where: { customerId } });
+    const dup = custProjects.find((ex) => {
+      if (p.data.leadId && ex.leadId === p.data.leadId) return true;
+      const sameName = normalizeText(ex.name) === normName;
+      const sameProperty = p.data.propertyId && ex.propertyId === p.data.propertyId;
+      const sameLoc = normalizeText(ex.location || 'Bengaluru') === normLoc;
+      return sameName && (sameProperty || sameLoc);
+    });
+    if (dup) {
+      return res.status(409).json({
+        message: `Potential duplicate project detected for this customer: "${dup.name}" (${dup.projectNumber}).`,
+        duplicateId: dup.id,
+        existingProject: { id: dup.id, projectNumber: dup.projectNumber, name: dup.name, status: dup.status, location: dup.location }
+      });
+    }
+  }
+
+  const projectNumber = makeDocNumber('INT');
   const roomsInput = p.data.rooms && p.data.rooms.length > 0
     ? p.data.rooms
     : [{ name: 'Living Room', roomType: 'Living Room', lengthFt: 16, widthFt: 12, heightFt: 10 }];
@@ -653,6 +775,7 @@ app.post('/api/projects', auth(), async (req, res) => {
       packageTier: p.data.packageTier || 'Standard',
       status: 'REQUIREMENT_GATHERING',
       customerId,
+      leadId: p.data.leadId || null,
       propertyId: p.data.propertyId || null,
       rooms: { create: roomsInput }
     },
@@ -680,6 +803,7 @@ app.post('/api/projects', auth(), async (req, res) => {
     });
   }
 
+  setIdempotentResult(idemKey, 201, project);
   await recordAudit(req.user.id, 'PROJECT_CREATED', 'Project', project.id, `${project.projectNumber}: ${project.name}`);
   res.status(201).json(project);
 });
@@ -712,7 +836,25 @@ app.get('/api/projects/:id', auth(), async (req, res) => {
 app.put('/api/projects/:id', auth(), async (req, res) => {
   const project = await accessibleProject(req.params.id, req.user);
   if (!project) return res.status(404).json({ message: 'Project not found' });
-  const updated = await prisma.project.update({ where: { id: project.id }, data: req.body });
+
+  const schema = z.object({
+    name: z.string().min(2).optional(),
+    status: z.enum(['ENQUIRY', 'REQUIREMENT_GATHERING', 'DESIGN_IN_PROGRESS', 'ESTIMATION', 'PROPOSAL_SENT', 'EXECUTION', 'HANDOVER', 'COMPLETED', 'ON_HOLD']).optional(),
+    location: z.string().optional(),
+    budget: z.coerce.number().nonnegative().optional(),
+    progressPct: z.coerce.number().int().min(0).max(100).optional(),
+    designStyle: z.string().optional(),
+    packageTier: z.string().optional(),
+    startDate: z.string().optional(),
+    targetEndDate: z.string().optional(),
+    assignedDesignerId: z.string().nullable().optional(),
+    assignedPmId: z.string().nullable().optional()
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid project update fields' });
+
+  const updated = await prisma.project.update({ where: { id: project.id }, data: parsed.data });
+  await recordAudit(req.user.id, 'PROJECT_UPDATED', 'Project', updated.id, `${updated.projectNumber}: ${updated.status} (${updated.progressPct}%)`);
   res.json(updated);
 });
 

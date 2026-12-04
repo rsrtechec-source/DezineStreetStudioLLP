@@ -20,13 +20,18 @@ const CRM_STAGES = [
 
 export function LeadsCrmPage({ api, notify, onRefresh }) {
   const [leads, setLeads] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
   const [view, setView] = useState('kanban');
   const [search, setSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [showAdd, setShowAdd] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [dupLeadModal, setDupLeadModal] = useState(null);
+  const [editLeadModal, setEditLeadModal] = useState(null);
+  const [dragLeadId, setDragLeadId] = useState(null);
   const [activeLead, setActiveLead] = useState(null);
   const [activities, setActivities] = useState([]);
-  const [actForm, setActForm] = useState({ activityType: 'CALL', subject: '', notes: '', nextFollowUpDate: '', outcome: '' });
+  const [actForm, setActForm] = useState({ activityType: 'CALL', subject: '', notes: '', scheduledAt: '', nextFollowUpDate: '', status: 'PENDING', outcome: '' });
   const [lostModal, setLostModal] = useState(null);
   const [lostForm, setLostForm] = useState({ lostReason: '', competitor: '' });
   const [form, setForm] = useState({
@@ -37,11 +42,14 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
   });
 
   const loadLeads = async () => {
+    setLoadingLeads(true);
     try {
       const data = await api('/api/crm/leads');
       setLeads(data);
     } catch (err) {
       notify(err.message, 'error');
+    } finally {
+      setLoadingLeads(false);
     }
   };
 
@@ -57,33 +65,74 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
     }
   };
 
-  const createLead = async (e) => {
-    e.preventDefault();
+  const resetForm = () => setForm({
+    name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment',
+    propertyAddress: '', areaSqft: 1400, budget: 1500000, source: 'Website',
+    campaign: '', priority: 'MEDIUM', score: 65, expectedTimeline: '90 Days',
+    assignedTo: 'Rohan Malhotra', followUpDate: '', notes: '', allowDuplicate: false
+  });
+
+  const createLead = async (e, forceDup = false) => {
+    if (e) e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
-      await api('/api/crm/leads', { method: 'POST', body: JSON.stringify(form) });
-      setShowAdd(false);
-      setForm({
-        name: '', email: '', phone: '', city: 'Bengaluru', propertyType: 'Apartment',
-        propertyAddress: '', areaSqft: 1400, budget: 1500000, source: 'Website',
-        campaign: '', priority: 'MEDIUM', score: 65, expectedTimeline: '90 Days',
-        assignedTo: 'Rohan Malhotra', followUpDate: '', notes: '', allowDuplicate: false
+      const token = localStorage.getItem('token');
+      const base = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:4000' : '');
+      const res = await fetch(`${base}/api/crm/leads`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'x-idempotency-key': `${form.email.trim().toLowerCase()}-${Date.now()}`
+        },
+        body: JSON.stringify({ ...form, allowDuplicate: forceDup })
       });
+      const json = await res.json();
+      if (res.status === 409 && json.existingLead) {
+        setDupLeadModal(json.existingLead);
+        return;
+      }
+      if (!res.ok) throw new Error(json.message || 'Failed to save lead');
+      setDupLeadModal(null);
+      setShowAdd(false);
+      resetForm();
       notify('CRM lead registered.');
-      loadLeads();
+      await loadLeads();
       if (onRefresh) onRefresh();
     } catch (err) {
-      if (err.message?.includes('Potential duplicate')) {
-        if (window.confirm(`${err.message}\n\nCreate anyway?`)) {
-          try {
-            await api('/api/crm/leads', { method: 'POST', body: JSON.stringify({ ...form, allowDuplicate: true }) });
-            setShowAdd(false);
-            notify('Duplicate-flagged lead added.');
-            loadLeads();
-          } catch (e2) { notify(e2.message, 'error'); }
-        }
-      } else {
-        notify(err.message, 'error');
-      }
+      notify(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const saveEditLead = async (e) => {
+    e.preventDefault();
+    if (!editLeadModal || submitting) return;
+    setSubmitting(true);
+    try {
+      await api(`/api/crm/leads/${editLeadModal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editLeadModal.name,
+          phone: editLeadModal.phone,
+          city: editLeadModal.city,
+          propertyType: editLeadModal.propertyType,
+          budget: Number(editLeadModal.budget || 0),
+          priority: editLeadModal.priority,
+          assignedTo: editLeadModal.assignedTo,
+          followUpDate: editLeadModal.followUpDate || '',
+          notes: editLeadModal.notes || ''
+        })
+      });
+      setEditLeadModal(null);
+      notify('Lead details updated across Kanban & Table views.');
+      await loadLeads();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -119,33 +168,61 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
   };
 
   const convertLead = async (leadId) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const res = await api(`/api/leads/${leadId}/convert`, { method: 'POST' });
       notify(`Lead converted to Customer & Project (${res.project.projectNumber})!`);
-      loadLeads();
+      await loadLeads();
       if (onRefresh) onRefresh();
     } catch (err) {
       notify(err.message, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const logActivity = async (e) => {
     e.preventDefault();
-    if (!activeLead) return;
+    if (!activeLead || submitting) return;
+    setSubmitting(true);
     try {
       await api(`/api/crm/leads/${activeLead.id}/activities`, { method: 'POST', body: JSON.stringify(actForm) });
-      setActForm({ activityType: 'CALL', subject: '', notes: '', nextFollowUpDate: '', outcome: '' });
-      notify('Follow-up activity logged.');
-      openLeadDrawer(activeLead);
-      loadLeads();
+      setActForm({ activityType: 'CALL', subject: '', notes: '', scheduledAt: '', nextFollowUpDate: '', status: 'PENDING', outcome: '' });
+      notify('Follow-up activity saved to database.');
+      await openLeadDrawer(activeLead);
+      await loadLeads();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const toggleActivityStatus = async (act) => {
+    const nextStatus = act.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
+    try {
+      await api(`/api/crm/activities/${act.id}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+      notify(`Activity marked ${nextStatus}.`);
+      if (activeLead) await openLeadDrawer(activeLead);
+      await loadLeads();
     } catch (err) {
       notify(err.message, 'error');
     }
   };
 
   const filtered = leads.filter((l) => {
-    const q = search.toLowerCase();
-    const matchesSearch = !q || l.name.toLowerCase().includes(q) || l.email.toLowerCase().includes(q) || (l.city || '').toLowerCase().includes(q);
+    const q = search.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
+    const matchesSearch =
+      !q ||
+      l.name.toLowerCase().includes(q) ||
+      l.email.toLowerCase().includes(q) ||
+      (l.city || '').toLowerCase().includes(q) ||
+      (l.stage || '').toLowerCase().includes(q) ||
+      (l.propertyType || '').toLowerCase().includes(q) ||
+      (l.phone || '').toLowerCase().includes(q) ||
+      (qDigits.length >= 3 && (l.phone || '').replace(/\D/g, '').includes(qDigits));
     const matchesPri = filterPriority === 'ALL' || l.priority === filterPriority;
     return matchesSearch && matchesPri;
   });
@@ -207,33 +284,59 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
             <div className="col-12 form-group"><label className="form-label">Property Address & Notes</label><input className="form-input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Requirement summary, preferred handover month..." /></div>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button type="submit" className="btn btn-primary">Save Lead</button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Lead'}</button>
             <button type="button" className="btn btn-secondary" onClick={() => setShowAdd(false)}>Cancel</button>
           </div>
         </form>
       )}
 
-      <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
-        <input className="form-input" style={{ maxWidth: 320 }} placeholder="Search lead name, email, city..." value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input className="form-input" style={{ maxWidth: 340 }} placeholder="Search name, phone, email, city, stage..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        {search && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSearch('')}>Clear Search</button>
+        )}
         <select className="form-select" style={{ maxWidth: 180 }} value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)}>
           <option value="ALL">All Priorities</option>
           <option value="URGENT">URGENT</option><option value="HIGH">HIGH</option><option value="MEDIUM">MEDIUM</option><option value="LOW">LOW</option>
         </select>
+        {loadingLeads && <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Syncing...</span>}
       </div>
+
+      {!loadingLeads && filtered.length === 0 && (
+        <div className="card" style={{ padding: 28, textAlign: 'center', marginBottom: 16 }}>
+          <strong>No matching leads found</strong>
+          <p style={{ fontSize: 13, color: 'var(--text-subtle)', marginTop: 4 }}>Try clearing your search or priority filter.</p>
+        </div>
+      )}
 
       {view === 'kanban' ? (
         <div style={{ display: 'flex', gap: 14, overflowX: 'auto', paddingBottom: 12 }}>
           {CRM_STAGES.map((stage) => {
             const stageLeads = filtered.filter((l) => l.stage === stage);
             return (
-              <div key={stage} className="card" style={{ minWidth: 270, maxWidth: 270, padding: 14, background: 'var(--ivory)', flexShrink: 0 }}>
+              <div
+                key={stage}
+                className="card"
+                style={{ minWidth: 270, maxWidth: 270, padding: 14, background: 'var(--ivory)', flexShrink: 0 }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  const dragged = leads.find((x) => x.id === dragLeadId);
+                  setDragLeadId(null);
+                  if (dragged && dragged.stage !== stage) updateStage(dragged, stage);
+                }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', color: 'var(--charcoal)' }}>{stage.replace(/_/g, ' ')}</span>
                   <span className="badge badge-neutral">{stageLeads.length}</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {stageLeads.map((l) => (
-                    <div key={l.id} style={{ background: 'var(--white)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>
+                    <div
+                      key={l.id}
+                      draggable={l.stage !== 'CONVERTED'}
+                      onDragStart={() => setDragLeadId(l.id)}
+                      style={{ background: 'var(--white)', padding: 12, borderRadius: 10, border: '1px solid var(--border)', cursor: l.stage !== 'CONVERTED' ? 'grab' : 'default' }}
+                    >
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
                         <strong style={{ fontSize: 13.5, cursor: 'pointer', color: 'var(--charcoal)' }} onClick={() => openLeadDrawer(l)}>{l.name}</strong>
                         <span className={`badge ${l.priority === 'HIGH' || l.priority === 'URGENT' ? 'badge-warning' : 'badge-neutral'}`}>{l.priority}</span>
@@ -298,10 +401,11 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                   <td><StatusBadge status={l.stage} /></td>
                   <td>{l.followUpDate || '—'}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn btn-secondary btn-sm" onClick={() => openLeadDrawer(l)}>Activities</button>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => setEditLeadModal({ ...l })}>Edit</button>
+                      <button className="btn btn-secondary btn-sm" onClick={() => openLeadDrawer(l)}>Activities ({l.activities?.length || 0})</button>
                       {!['CONVERTED', 'LOST'].includes(l.stage) && (
-                        <button className="btn btn-primary btn-sm" onClick={() => convertLead(l.id)}>Convert</button>
+                        <button className="btn btn-primary btn-sm" disabled={submitting} onClick={() => convertLead(l.id)}>Convert</button>
                       )}
                     </div>
                   </td>
@@ -356,9 +460,17 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
             <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
               {activities.map((a) => (
                 <div key={a.id} style={{ padding: 12, border: '1px solid var(--border)', borderRadius: 10 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span className="badge badge-bronze">{a.activityType}</span>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{String(a.createdAt).slice(0, 10)} · {a.user?.name || 'Team'}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span className="badge badge-bronze">{a.activityType}</span>
+                      <StatusBadge status={a.status || 'PENDING'} />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{String(a.createdAt).slice(0, 10)} · {a.user?.name || 'Team'}</span>
+                      <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => toggleActivityStatus(a)}>
+                        {a.status === 'COMPLETED' ? 'Reopen' : 'Mark Done'}
+                      </button>
+                    </div>
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 13.5 }}>{a.subject}</div>
                   {a.notes && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>{a.notes}</div>}
@@ -368,6 +480,76 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
               {!activities.length && <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>No follow-up calls or notes recorded yet.</p>}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Duplicate Lead Warning Modal */}
+      {dupLeadModal && (
+        <div className="modal-backdrop" onClick={() => setDupLeadModal(null)}>
+          <div className="modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--warning)', marginBottom: 10 }}>
+              <AlertTriangle size={20} />
+              <h3 className="card-title">Potential Duplicate Lead Found</h3>
+            </div>
+            <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 12 }}>
+              An existing lead already matches this email or phone number:
+            </p>
+            <div style={{ padding: 14, background: 'var(--ivory)', borderRadius: 10, border: '1px solid var(--border)', marginBottom: 16, fontSize: 13 }}>
+              <div><strong>{dupLeadModal.name}</strong> · <StatusBadge status={dupLeadModal.stage} /></div>
+              <div style={{ color: 'var(--text-subtle)', marginTop: 4 }}>{dupLeadModal.email} · {dupLeadModal.phone || 'No phone'}</div>
+              <div style={{ marginTop: 4 }}>{dupLeadModal.propertyType} · {dupLeadModal.city} · {formatINR(dupLeadModal.budget || 0)}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const found = leads.find((l) => l.id === dupLeadModal.id) || dupLeadModal;
+                  setDupLeadModal(null);
+                  setShowAdd(false);
+                  openLeadDrawer(found);
+                }}
+              >
+                Open Existing Lead
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={submitting}
+                onClick={() => createLead(null, true)}
+              >
+                Create Separate Project Enquiry
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Lead Modal */}
+      {editLeadModal && (
+        <div className="modal-backdrop" onClick={() => setEditLeadModal(null)}>
+          <form onSubmit={saveEditLead} className="modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+            <h3 className="card-title" style={{ marginBottom: 12 }}>Edit Lead — {editLeadModal.name}</h3>
+            <div className="grid-12">
+              <div className="col-6 form-group"><label className="form-label">Name</label><input className="form-input" required value={editLeadModal.name} onChange={(e) => setEditLeadModal({ ...editLeadModal, name: e.target.value })} /></div>
+              <div className="col-6 form-group"><label className="form-label">Phone</label><input className="form-input" value={editLeadModal.phone || ''} onChange={(e) => setEditLeadModal({ ...editLeadModal, phone: e.target.value })} /></div>
+              <div className="col-4 form-group"><label className="form-label">City</label><input className="form-input" value={editLeadModal.city || ''} onChange={(e) => setEditLeadModal({ ...editLeadModal, city: e.target.value })} /></div>
+              <div className="col-4 form-group"><label className="form-label">Budget (₹)</label><input type="number" className="form-input" value={editLeadModal.budget || 0} onChange={(e) => setEditLeadModal({ ...editLeadModal, budget: Number(e.target.value) })} /></div>
+              <div className="col-4 form-group">
+                <label className="form-label">Priority</label>
+                <select className="form-select" value={editLeadModal.priority} onChange={(e) => setEditLeadModal({ ...editLeadModal, priority: e.target.value })}>
+                  <option value="LOW">LOW</option><option value="MEDIUM">MEDIUM</option><option value="HIGH">HIGH</option><option value="URGENT">URGENT</option>
+                </select>
+              </div>
+              <div className="col-6 form-group"><label className="form-label">Assigned Executive</label><input className="form-input" value={editLeadModal.assignedTo || ''} onChange={(e) => setEditLeadModal({ ...editLeadModal, assignedTo: e.target.value })} /></div>
+              <div className="col-6 form-group"><label className="form-label">Follow-Up Date</label><input type="date" className="form-input" value={editLeadModal.followUpDate || ''} onChange={(e) => setEditLeadModal({ ...editLeadModal, followUpDate: e.target.value })} /></div>
+              <div className="col-12 form-group"><label className="form-label">Notes</label><textarea className="form-textarea" rows={2} value={editLeadModal.notes || ''} onChange={(e) => setEditLeadModal({ ...editLeadModal, notes: e.target.value })} /></div>
+            </div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setEditLeadModal(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={submitting}>{submitting ? 'Saving...' : 'Save Changes'}</button>
+            </div>
+          </form>
         </div>
       )}
 

@@ -2,6 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { auth, recordAudit } from '../middleware/auth.js';
 import { prisma, STAFF_ROLES, CRM_ROLES, makeDocNumber } from '../utils/roles.js';
+import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from '../utils/normalize.js';
 
 const router = express.Router();
 
@@ -18,8 +19,10 @@ const LEAD_STAGES = [
   'LOST'
 ];
 
+const TERMINAL_LOCKED = ['CONVERTED'];
+
 router.get('/leads', auth(STAFF_ROLES), async (req, res) => {
-  const { stage, source, priority, search } = req.query;
+  const { stage, source, priority, search, page, limit } = req.query;
   const leads = await prisma.lead.findMany({
     where: {
       ...(stage && stage !== 'ALL' ? { stage: String(stage) } : {}),
@@ -27,25 +30,24 @@ router.get('/leads', auth(STAFF_ROLES), async (req, res) => {
       ...(priority && priority !== 'ALL' ? { priority: String(priority) } : {})
     },
     include: {
-      activities: { orderBy: { createdAt: 'desc' }, take: 5 },
+      activities: { orderBy: { createdAt: 'desc' }, take: 8 },
       siteVisits: { orderBy: { createdAt: 'desc' }, take: 3 }
     },
     orderBy: { createdAt: 'desc' }
   });
 
-  // Duplicate detection by normalized email/phone
   const emailCounts = {};
   const phoneCounts = {};
   for (const l of leads) {
-    const e = l.email?.trim().toLowerCase();
-    const p = l.phone?.replace(/\D/g, '').slice(-10);
+    const e = normalizeEmail(l.email);
+    const p = l.normalizedPhone || normalizePhone(l.phone);
     if (e) emailCounts[e] = (emailCounts[e] || 0) + 1;
     if (p && p.length >= 7) phoneCounts[p] = (phoneCounts[p] || 0) + 1;
   }
 
   let enriched = leads.map((l) => {
-    const e = l.email?.trim().toLowerCase();
-    const p = l.phone?.replace(/\D/g, '').slice(-10);
+    const e = normalizeEmail(l.email);
+    const p = l.normalizedPhone || normalizePhone(l.phone);
     return {
       ...l,
       isDuplicate: (e && emailCounts[e] > 1) || (p && phoneCounts[p] > 1)
@@ -53,20 +55,39 @@ router.get('/leads', auth(STAFF_ROLES), async (req, res) => {
   });
 
   if (search) {
-    const q = String(search).toLowerCase();
+    const q = normalizeText(search);
+    const qDigits = String(search).replace(/\D/g, '');
     enriched = enriched.filter(
       (l) =>
-        l.name.toLowerCase().includes(q) ||
-        l.email.toLowerCase().includes(q) ||
-        (l.city || '').toLowerCase().includes(q) ||
-        (l.phone || '').toLowerCase().includes(q)
+        normalizeText(l.name).includes(q) ||
+        normalizeEmail(l.email).includes(q) ||
+        normalizeText(l.city).includes(q) ||
+        normalizeText(l.stage).includes(q) ||
+        normalizeText(l.propertyType).includes(q) ||
+        normalizeText(l.assignedTo).includes(q) ||
+        (l.phone || '').toLowerCase().includes(q) ||
+        (qDigits.length >= 3 && (l.normalizedPhone || normalizePhone(l.phone)).includes(qDigits))
     );
+  }
+
+  res.setHeader('X-Total-Count', String(enriched.length));
+  if (page && limit) {
+    const pNum = Math.max(1, Number(page));
+    const lNum = Math.max(1, Math.min(100, Number(limit)));
+    enriched = enriched.slice((pNum - 1) * lNum, pNum * lNum);
   }
 
   res.json(enriched);
 });
 
 router.post('/leads', auth(STAFF_ROLES), async (req, res) => {
+  const preCleaned = {
+    ...req.body,
+    name: typeof req.body?.name === 'string' ? req.body.name.trim() : req.body?.name,
+    email: typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : req.body?.email,
+    phone: typeof req.body?.phone === 'string' ? req.body.phone.trim() : req.body?.phone
+  };
+
   const schema = z.object({
     name: z.string().min(2),
     email: z.string().email(),
@@ -87,39 +108,78 @@ router.post('/leads', auth(STAFF_ROLES), async (req, res) => {
     allowDuplicate: z.boolean().optional()
   });
 
-  const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: 'Invalid lead details' });
+  const parsed = schema.safeParse(preCleaned);
+  if (!parsed.success) return res.status(400).json({ message: 'Please provide a valid lead name and email address.' });
 
   const { allowDuplicate, ...leadData } = parsed.data;
-  const duplicate = await prisma.lead.findFirst({
+  const emailNorm = normalizeEmail(leadData.email);
+  const phoneNorm = normalizePhone(leadData.phone);
+
+  // Server-side idempotency guard when client sends explicit idempotency key
+  const idemHeader = req.headers['x-idempotency-key'];
+  const idemKey = idemHeader ? `lead:${req.user.id}:${idemHeader}` : null;
+  const cached = idemKey ? getIdempotentResult(idemKey) : null;
+  if (cached && !allowDuplicate) {
+    return res.status(cached.status).json(cached.body);
+  }
+
+  // Normalized duplicate detection across email & phone
+  const existingLeads = await prisma.lead.findMany({
     where: {
       OR: [
-        { email: leadData.email.toLowerCase() },
-        ...(leadData.phone ? [{ phone: leadData.phone }] : [])
+        { email: emailNorm },
+        ...(phoneNorm.length >= 7 ? [{ normalizedPhone: phoneNorm }, { phone: { contains: phoneNorm } }] : [])
       ]
-    }
+    },
+    orderBy: { createdAt: 'desc' }
   });
+
+  const duplicate = existingLeads.find(
+    (l) => normalizeEmail(l.email) === emailNorm || (phoneNorm.length >= 7 && normalizePhone(l.phone) === phoneNorm)
+  );
 
   if (duplicate && !allowDuplicate) {
     return res.status(409).json({
-      message: `Potential duplicate lead detected (${duplicate.name} — ${duplicate.email}). Pass allowDuplicate: true to create anyway.`,
-      duplicateId: duplicate.id
+      message: `Potential duplicate lead detected: ${duplicate.name} (${duplicate.email}${duplicate.phone ? ` · ${duplicate.phone}` : ''}).`,
+      duplicateId: duplicate.id,
+      existingLead: {
+        id: duplicate.id,
+        name: duplicate.name,
+        email: duplicate.email,
+        phone: duplicate.phone,
+        stage: duplicate.stage,
+        city: duplicate.city,
+        propertyType: duplicate.propertyType,
+        budget: duplicate.budget,
+        createdAt: duplicate.createdAt
+      }
     });
   }
 
   const lead = await prisma.lead.create({
     data: {
       ...leadData,
-      email: leadData.email.toLowerCase(),
-      stage: 'NEW'
-    }
+      email: emailNorm,
+      normalizedPhone: phoneNorm || null,
+      stage: 'NEW',
+      statusUpdatedAt: new Date(),
+      statusUpdatedBy: req.user.name
+    },
+    include: { activities: true, siteVisits: true }
   });
+
+  setIdempotentResult(idemKey, 201, lead);
   await recordAudit(req.user.id, 'LEAD_CREATED', 'Lead', lead.id, `Created CRM lead ${lead.name}`);
   res.status(201).json(lead);
 });
 
 router.patch('/leads/:id', auth(STAFF_ROLES), async (req, res) => {
   const schema = z.object({
+    name: z.string().min(2).optional(),
+    email: z.string().email().optional(),
+    phone: z.string().optional(),
+    city: z.string().optional(),
+    propertyType: z.string().optional(),
     stage: z.enum(LEAD_STAGES).optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
     score: z.coerce.number().min(0).max(100).optional(),
@@ -136,11 +196,33 @@ router.patch('/leads/:id', auth(STAFF_ROLES), async (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: 'Invalid lead update fields' });
 
+  const existing = await prisma.lead.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: 'Lead not found' });
+
+  if (parsed.data.stage && parsed.data.stage !== existing.stage) {
+    if (TERMINAL_LOCKED.includes(existing.stage)) {
+      return res.status(409).json({ message: `Converted leads cannot be moved back to ${parsed.data.stage}.` });
+    }
+    if (parsed.data.stage === 'LOST' && !parsed.data.lostReason && !existing.lostReason) {
+      return res.status(400).json({ message: 'Please provide a lostReason when marking a lead LOST.' });
+    }
+  }
+
+  const updateData = {
+    ...parsed.data,
+    ...(parsed.data.email ? { email: normalizeEmail(parsed.data.email) } : {}),
+    ...(parsed.data.phone !== undefined ? { normalizedPhone: normalizePhone(parsed.data.phone) || null } : {}),
+    ...(parsed.data.stage && parsed.data.stage !== existing.stage
+      ? { statusUpdatedAt: new Date(), statusUpdatedBy: req.user.name }
+      : {})
+  };
+
   const updated = await prisma.lead.update({
-    where: { id: req.params.id },
-    data: parsed.data
+    where: { id: existing.id },
+    data: updateData,
+    include: { activities: { orderBy: { createdAt: 'desc' }, take: 8 }, siteVisits: { orderBy: { createdAt: 'desc' }, take: 3 } }
   });
-  await recordAudit(req.user.id, 'LEAD_UPDATED', 'Lead', updated.id, `Stage: ${updated.stage}`);
+  await recordAudit(req.user.id, 'LEAD_UPDATED', 'Lead', updated.id, `Stage: ${updated.stage} by ${req.user.name}`);
   res.json(updated);
 });
 
@@ -158,7 +240,10 @@ router.post('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
     activityType: z.enum(['CALL', 'WHATSAPP', 'EMAIL', 'MEETING', 'FOLLOW_UP', 'NOTE']).default('CALL'),
     subject: z.string().min(2),
     notes: z.string().optional(),
+    projectId: z.string().optional(),
+    scheduledAt: z.string().optional(),
     nextFollowUpDate: z.string().optional(),
+    status: z.enum(['PENDING', 'COMPLETED', 'CANCELLED']).optional(),
     outcome: z.string().optional()
   });
   const parsed = schema.safeParse(req.body);
@@ -167,11 +252,14 @@ router.post('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
   const lead = await prisma.lead.findUnique({ where: { id: req.params.id } });
   if (!lead) return res.status(404).json({ message: 'Lead not found' });
 
+  const finalStatus = parsed.data.status || (parsed.data.outcome ? 'COMPLETED' : 'PENDING');
   const activity = await prisma.leadActivity.create({
     data: {
       ...parsed.data,
       leadId: lead.id,
-      userId: req.user.id
+      userId: req.user.id,
+      status: finalStatus,
+      completedAt: finalStatus === 'COMPLETED' ? new Date() : null
     },
     include: { user: { select: { id: true, name: true, role: true } } }
   });
@@ -181,7 +269,7 @@ router.post('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
       where: { id: lead.id },
       data: {
         ...(parsed.data.nextFollowUpDate ? { followUpDate: parsed.data.nextFollowUpDate } : {}),
-        ...(lead.stage === 'NEW' ? { stage: 'CONTACTED' } : {})
+        ...(lead.stage === 'NEW' ? { stage: 'CONTACTED', statusUpdatedAt: new Date(), statusUpdatedBy: req.user.name } : {})
       }
     });
   }
@@ -190,11 +278,35 @@ router.post('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
   res.status(201).json(activity);
 });
 
+router.patch('/activities/:activityId', auth(STAFF_ROLES), async (req, res) => {
+  const schema = z.object({
+    status: z.enum(['PENDING', 'COMPLETED', 'CANCELLED']),
+    outcome: z.string().optional(),
+    notes: z.string().optional()
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid activity update' });
+
+  const upd = await prisma.leadActivity.update({
+    where: { id: req.params.activityId },
+    data: {
+      ...parsed.data,
+      completedAt: parsed.data.status === 'COMPLETED' ? new Date() : null
+    },
+    include: {
+      lead: { select: { id: true, name: true, phone: true, stage: true } },
+      user: { select: { id: true, name: true } }
+    }
+  });
+  await recordAudit(req.user.id, 'FOLLOW_UP_UPDATED', 'LeadActivity', upd.id, `${upd.status}: ${upd.subject}`);
+  res.json(upd);
+});
+
 router.get('/follow-ups', auth(STAFF_ROLES), async (_req, res) => {
   const [leads, activities] = await Promise.all([
     prisma.lead.findMany({
       where: { NOT: { stage: { in: ['CONVERTED', 'WON', 'LOST'] } } },
-      include: { activities: { orderBy: { createdAt: 'desc' }, take: 2 } },
+      include: { activities: { orderBy: { createdAt: 'desc' }, take: 3 } },
       orderBy: { followUpDate: 'asc' }
     }),
     prisma.leadActivity.findMany({
@@ -203,7 +315,7 @@ router.get('/follow-ups', auth(STAFF_ROLES), async (_req, res) => {
         user: { select: { id: true, name: true } }
       },
       orderBy: { createdAt: 'desc' },
-      take: 50
+      take: 60
     })
   ]);
   res.json({ upcomingLeads: leads, recentActivities: activities });
@@ -258,7 +370,7 @@ router.post('/site-visits', auth(CRM_ROLES.concat(['SITE_SUPERVISOR'])), async (
   if (parsed.data.leadId) {
     await prisma.lead.update({
       where: { id: parsed.data.leadId },
-      data: { stage: 'SITE_VISIT_SCHEDULED' }
+      data: { stage: 'SITE_VISIT_SCHEDULED', statusUpdatedAt: new Date(), statusUpdatedBy: req.user.name }
     });
   }
 
@@ -296,7 +408,7 @@ router.patch('/site-visits/:id', auth(STAFF_ROLES), async (req, res) => {
   if (parsed.data.status === 'COMPLETED' && existing.leadId) {
     await prisma.lead.update({
       where: { id: existing.leadId },
-      data: { stage: 'SITE_VISIT_COMPLETED' }
+      data: { stage: 'SITE_VISIT_COMPLETED', statusUpdatedAt: new Date(), statusUpdatedBy: req.user.name }
     });
   }
 
@@ -305,9 +417,11 @@ router.patch('/site-visits/:id', auth(STAFF_ROLES), async (req, res) => {
 });
 
 router.get('/analytics', auth(STAFF_ROLES), async (_req, res) => {
-  const [leads, visits] = await Promise.all([
-    prisma.lead.findMany(),
-    prisma.siteVisit.findMany()
+  const [leads, visits, pendingActivities, projects] = await Promise.all([
+    prisma.lead.findMany({ orderBy: { createdAt: 'desc' } }),
+    prisma.siteVisit.findMany(),
+    prisma.leadActivity.count({ where: { status: 'PENDING' } }),
+    prisma.project.findMany({ select: { id: true, name: true, status: true, budget: true }, orderBy: { createdAt: 'desc' } })
   ]);
 
   const byStage = {};
@@ -319,16 +433,28 @@ router.get('/analytics', auth(STAFF_ROLES), async (_req, res) => {
 
   const wonCount = leads.filter((l) => l.stage === 'WON' || l.stage === 'CONVERTED').length;
   const lostCount = leads.filter((l) => l.stage === 'LOST').length;
+  const newCount = leads.filter((l) => l.stage === 'NEW').length;
+  const qualifiedCount = leads.filter((l) => l.stage === 'QUALIFIED').length;
   const conversionRate = leads.length ? Math.round((wonCount / leads.length) * 100) : 0;
+
+  // Open lead pipeline excludes LOST and already CONVERTED (whose value lives on active Projects) to prevent double-counting
+  const openPipelineValue = leads
+    .filter((l) => !['LOST', 'CONVERTED'].includes(l.stage))
+    .reduce((s, l) => s + (l.budget || 0), 0);
 
   res.json({
     totalLeads: leads.length,
+    newCount,
+    qualifiedCount,
     wonCount,
     lostCount,
+    pendingFollowUps: pendingActivities,
     conversionRate,
-    pipelineValue: leads.filter((l) => l.stage !== 'LOST').reduce((s, l) => s + (l.budget || 0), 0),
+    pipelineValue: openPipelineValue,
+    activeProjectValue: projects.reduce((s, p) => s + (p.budget || 0), 0),
     scheduledVisits: visits.filter((v) => v.status === 'SCHEDULED').length,
     completedVisits: visits.filter((v) => v.status === 'COMPLETED').length,
+    recentLeads: leads.slice(0, 5),
     byStage: Object.entries(byStage).map(([stage, count]) => ({ stage, count })),
     bySource: Object.entries(bySource).map(([source, count]) => ({ source, count }))
   });

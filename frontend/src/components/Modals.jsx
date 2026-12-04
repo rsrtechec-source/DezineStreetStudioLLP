@@ -10,14 +10,21 @@ export function CreateProjectModal({ isOpen, onClose, onSubmit, customers = [], 
   const [designStyle, setDesignStyle] = useState('Modern Minimalist');
   const [packageTier, setPackageTier] = useState('Standard');
   const [customerId, setCustomerId] = useState(currentRole === 'CUSTOMER' ? currentUserId : customers[0]?.id || '');
+  const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onSubmit({ name, propertyType, location, areaSqft: Number(areaSqft), budget: Number(budget), designStyle, packageTier, customerId });
-    setName('');
-    onClose();
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit({ name: name.trim(), propertyType, location: location.trim(), areaSqft: Number(areaSqft), budget: Number(budget), designStyle, packageTier, customerId });
+      setName('');
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -83,7 +90,9 @@ export function CreateProjectModal({ isOpen, onClose, onSubmit, customers = [], 
 
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Create Project</button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Creating...' : 'Create Project'}
+            </button>
           </div>
         </form>
       </div>
