@@ -13,8 +13,16 @@ model User {
   email              String    @unique
   phone              String?
   passwordHash       String
-  role               String    @default("CUSTOMER") // SUPER_ADMIN, ADMIN, DESIGNER, ESTIMATOR, PROJECT_MANAGER, PROCUREMENT, FINANCE, CONTRACTOR, VENDOR, CUSTOMER
-  status             String    @default("ACTIVE")
+  role               String    @default("CUSTOMER") // SUPER_ADMIN, BUSINESS_ADMIN, ADMIN, STUDIO_MANAGER, SALES_EXECUTIVE, ARCHITECT, INTERIOR_DESIGNER, DESIGNER, THREE_D_VISUALIZER, PROJECT_MANAGER, SITE_SUPERVISOR, PROCUREMENT_MANAGER, STORE_MANAGER, FINANCE_MANAGER, ACCOUNTANT, HR_MANAGER, LABOUR_MANAGER, CLIENT, CUSTOMER
+  roleId             String?
+  roleRef            Role?     @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  status             String    @default("ACTIVE") // ACTIVE, INACTIVE, SUSPENDED
+  companyId          String    @default("default")
+  teamId             String?
+  managerId          String?
+  assignedLocation   String?
+  tokenVersion       Int       @default(1)
+  lastLoginAt        DateTime?
   city               String?
   company            String?
   department         String?
@@ -38,6 +46,70 @@ model User {
   chatSessions   ChatSession[]
   leadActivities LeadActivity[]
   siteVisits     SiteVisit[]
+  projectAccess  UserProject[]
+  sessions       UserSession[]
+
+  @@index([companyId, role])
+}
+
+model Role {
+  id           String           @id @default(cuid())
+  name         String           @unique
+  displayName  String
+  description  String?
+  isSystemRole Boolean          @default(false)
+  companyId    String           @default("default")
+  permissions  RolePermission[]
+  users        User[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  module      String
+  action      String
+  description String?
+  roles       RolePermission[]
+
+  @@unique([module, action])
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  dataScope    String     @default("COMPANY") // OWN, ASSIGNED, TEAM, PROJECT, DEPARTMENT, COMPANY, GLOBAL
+
+  @@unique([roleId, permissionId])
+}
+
+model UserProject {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignmentType String   @default("MEMBER") // LEAD, DESIGNER, VISUALIZER, SUPERVISOR, PM, MEMBER
+  createdAt      DateTime @default(now())
+
+  @@unique([userId, projectId])
+  @@index([projectId])
+}
+
+model UserSession {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionStatus String   @default("ACTIVE") // ACTIVE, REVOKED
+  userAgent     String?
+  ipAddress     String?
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([userId, sessionStatus])
 }
 
 model Lead {
@@ -68,6 +140,10 @@ model Lead {
   score               Int            @default(50)
   expectedTimeline    String?
   assignedTo          String?
+  assignedUserId      String?
+  teamId              String?
+  createdById         String?
+  companyId           String         @default("default")
   followUpDate        String?
   lostReason          String?
   competitor          String?
@@ -87,6 +163,8 @@ model Lead {
   @@index([stage])
   @@index([source, sourcePlatform])
   @@index([metaPageId, metaFormId])
+  @@index([assignedUserId])
+  @@index([companyId])
 }
 
 model MetaIntegration {
@@ -273,6 +351,11 @@ model Project {
   assignedDesigner   User?               @relation("DesignerProjects", fields: [assignedDesignerId], references: [id], onDelete: SetNull)
   assignedPmId       String?
   assignedPm         User?               @relation("ManagerProjects", fields: [assignedPmId], references: [id], onDelete: SetNull)
+  assignedVisualizerId String?
+  assignedSupervisorId String?
+  companyId          String              @default("default")
+  teamId             String?
+  assignments        UserProject[]
   startDate          String?
   targetEndDate      String?
   rooms              Room[]

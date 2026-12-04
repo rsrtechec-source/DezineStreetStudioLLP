@@ -10,11 +10,13 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { auth, JWT_SECRET, recordAudit, accessibleProject } from './middleware/auth.js';
-import { STAFF_ROLES, makeDocNumber } from './utils/roles.js';
+import { auth, JWT_SECRET, recordAudit, accessibleProject, issueAuthToken, requirePermission, loadUserPermissionsPayload } from './middleware/auth.js';
+import { STAFF_ROLES, isCustomerRole, makeDocNumber } from './utils/roles.js';
 import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from './utils/normalize.js';
+import { seedRbacIfEmpty, checkUserPermission, buildProjectScopeWhere, buildLeadScopeWhere } from './services/rbacService.js';
 import crmRoutes from './routes/crmRoutes.js';
 import metaRoutes from './routes/metaRoutes.js';
+import rbacRoutes from './routes/rbacRoutes.js';
 import workOrderRoutes from './routes/workOrderRoutes.js';
 import partnerRoutes from './routes/partnerRoutes.js';
 import labourRoutes from './routes/labourRoutes.js';
@@ -50,6 +52,11 @@ const safeUser = (u) => ({
   name: u.name,
   email: u.email,
   role: u.role,
+  roleId: u.roleId,
+  companyId: u.companyId || 'default',
+  teamId: u.teamId || null,
+  department: u.department || null,
+  assignedLocation: u.assignedLocation || null,
   phone: u.phone,
   city: u.city,
   company: u.company,
@@ -160,22 +167,23 @@ app.post('/api/auth/login', async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ message: 'Incorrect email or password' });
   }
-  if (user.status === 'INACTIVE') {
-    return res.status(403).json({ message: 'Account has been deactivated. Contact studio administrator.' });
+  if (user.status !== 'ACTIVE') {
+    return res.status(403).json({ message: 'Account has been deactivated or suspended. Contact studio administrator.' });
   }
 
   // Enforce strict portal isolation when portal is specified
-  if (parsed.data.portal === 'customer' && user.role !== 'CUSTOMER') {
+  if (parsed.data.portal === 'customer' && !isCustomerRole(user.role)) {
     return res.status(403).json({ message: 'Staff and administrator accounts must sign in via /admin/login.' });
   }
-  if (parsed.data.portal === 'admin' && user.role === 'CUSTOMER') {
+  if (parsed.data.portal === 'admin' && isCustomerRole(user.role)) {
     return res.status(403).json({ message: 'Customer accounts must sign in via the Customer Portal (/login).' });
   }
 
-  const expiresIn = parsed.data.rememberMe ? '7d' : '24h';
-  const token = jwt.sign({ sub: user.id, role: user.role }, JWT_SECRET, { expiresIn });
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  const token = issueAuthToken(user);
+  const permissions = await loadUserPermissionsPayload(user);
   await recordAudit(user.id, 'USER_LOGIN', 'User', user.id, `${user.role} signed in (${parsed.data.portal || 'direct'})`);
-  res.json({ token, user: safeUser(user) });
+  res.json({ token, user: safeUser(user), permissions });
 });
 
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -262,7 +270,10 @@ app.post('/api/auth/register', async (req, res) => {
   res.status(201).json({ token, user: safeUser(user) });
 });
 
-app.get('/api/auth/me', auth(), (req, res) => res.json({ user: req.user }));
+app.get('/api/auth/me', auth(), async (req, res) => {
+  const permissions = await loadUserPermissionsPayload(req.user);
+  res.json({ user: req.user, permissions, modules: Object.keys(permissions) });
+});
 
 app.put('/api/auth/profile', auth(), async (req, res) => {
   const schema = z.object({ name: z.string().min(2).optional(), phone: z.string().optional(), city: z.string().optional() });
@@ -274,32 +285,74 @@ app.put('/api/auth/profile', auth(), async (req, res) => {
 
 // ── DASHBOARD & REAL-TIME DATABASE ANALYTICS ───────────────────────────────────
 app.get('/api/dashboard', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
-  const projWhere = isCustomer ? { customerId: req.user.id } : {};
+  const isCustomer = isCustomerRole(req.user.role);
+  const [projPerm, propPerm, custPerm, leadPerm, invPerm, expPerm, auditPerm] = await Promise.all([
+    checkUserPermission(req.user, 'projects', 'VIEW'),
+    checkUserPermission(req.user, 'properties', 'VIEW'),
+    checkUserPermission(req.user, 'customers', 'VIEW'),
+    checkUserPermission(req.user, 'leads', 'VIEW'),
+    checkUserPermission(req.user, 'invoices', 'VIEW'),
+    checkUserPermission(req.user, 'expenses', 'VIEW'),
+    checkUserPermission(req.user, 'settings', 'VIEW')
+  ]);
+
+  const projWhere = isCustomer
+    ? { customerId: req.user.id }
+    : projPerm.allowed
+      ? buildProjectScopeWhere(req.user, projPerm.scope)
+      : { id: '__none__' };
+
+  const propWhere = isCustomer
+    ? { customerId: req.user.id }
+    : propPerm.allowed
+      ? (propPerm.scope === 'COMPANY' || propPerm.scope === 'GLOBAL'
+          ? {}
+          : { projects: { some: buildProjectScopeWhere(req.user, propPerm.scope) } })
+      : { id: '__none__' };
 
   const [projects, properties, customerCount, leadsCount, materials, proposals, invoices, expenses, purchaseOrders, auditLogs] = await Promise.all([
-    prisma.project.findMany({
-      where: projWhere,
-      include: {
-        customer: { select: { id: true, name: true, email: true, phone: true } },
-        assignedDesigner: { select: { id: true, name: true } },
-        assignedPm: { select: { id: true, name: true } },
-        rooms: true,
-        proposals: { orderBy: { version: 'desc' } },
-        invoices: true,
-        tasks: true
-      },
-      orderBy: { updatedAt: 'desc' }
-    }),
-    prisma.property.findMany({ where: isCustomer ? { customerId: req.user.id } : {}, orderBy: { createdAt: 'desc' } }),
-    isCustomer ? prisma.user.count({ where: { id: req.user.id } }) : prisma.user.count({ where: { role: 'CUSTOMER' } }),
-    isCustomer ? Promise.resolve(0) : prisma.lead.count(),
+    projPerm.allowed || isCustomer
+      ? prisma.project.findMany({
+          where: projWhere,
+          include: {
+            customer: { select: { id: true, name: true, email: true, phone: true } },
+            assignedDesigner: { select: { id: true, name: true } },
+            assignedPm: { select: { id: true, name: true } },
+            rooms: true,
+            proposals: { orderBy: { version: 'desc' } },
+            invoices: invPerm.allowed || isCustomer ? true : false,
+            tasks: true
+          },
+          orderBy: { updatedAt: 'desc' }
+        })
+      : Promise.resolve([]),
+    propPerm.allowed || isCustomer
+      ? prisma.property.findMany({ where: propWhere, orderBy: { createdAt: 'desc' } })
+      : Promise.resolve([]),
+    isCustomer
+      ? prisma.user.count({ where: { id: req.user.id } })
+      : custPerm.allowed
+        ? prisma.user.count({ where: { role: { in: ['CUSTOMER', 'CLIENT'] }, companyId: req.user.companyId || 'default' } })
+        : Promise.resolve(0),
+    !isCustomer && leadPerm.allowed
+      ? prisma.lead.count({ where: buildLeadScopeWhere(req.user, leadPerm.scope) })
+      : Promise.resolve(0),
     prisma.material.findMany(),
-    prisma.proposal.findMany({ where: isCustomer ? { project: { customerId: req.user.id } } : {} }),
-    prisma.invoice.findMany({ where: isCustomer ? { project: { customerId: req.user.id } } : {} }),
-    isCustomer ? Promise.resolve([]) : prisma.expense.findMany(),
-    isCustomer ? Promise.resolve([]) : prisma.purchaseOrder.findMany(),
-    isCustomer ? Promise.resolve([]) : prisma.auditLog.findMany({ take: 12, orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, role: true } } } })
+    projPerm.allowed || isCustomer
+      ? prisma.proposal.findMany({ where: { project: projWhere } })
+      : Promise.resolve([]),
+    invPerm.allowed || isCustomer
+      ? prisma.invoice.findMany({ where: isCustomer ? { project: { customerId: req.user.id } } : { project: projWhere } })
+      : Promise.resolve([]),
+    !isCustomer && expPerm.allowed
+      ? prisma.expense.findMany({ where: { project: projWhere } })
+      : Promise.resolve([]),
+    !isCustomer && (expPerm.allowed || projPerm.allowed)
+      ? prisma.purchaseOrder.findMany({ where: { project: projWhere } })
+      : Promise.resolve([]),
+    !isCustomer && auditPerm.allowed
+      ? prisma.auditLog.findMany({ take: 12, orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, role: true } } } })
+      : Promise.resolve([])
   ]);
 
   const totalBudget = projects.reduce((s, p) => s + (p.budget || 0), 0);
@@ -462,9 +515,19 @@ app.post('/api/leads/:id/convert', auth(['SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGE
 });
 
 // ── CUSTOMERS & CUSTOMER 360 & USER MANAGEMENT ─────────────────────────────────
-app.get('/api/customers', auth(STAFF_ROLES), async (_req, res) => {
+app.get('/api/customers', auth(), requirePermission('customers', 'VIEW'), async (req, res) => {
+  const companyFilter = req.authScope === 'GLOBAL' ? {} : { companyId: req.user.companyId || 'default' };
+  const scopedFilter =
+    req.authScope === 'ASSIGNED' || req.authScope === 'OWN'
+      ? {
+          OR: [
+            { assignedSupport: req.user.name },
+            { projects: { some: buildProjectScopeWhere(req.user, 'ASSIGNED') } }
+          ]
+        }
+      : {};
   const customers = await prisma.user.findMany({
-    where: { role: 'CUSTOMER' },
+    where: { role: { in: ['CUSTOMER', 'CLIENT'] }, ...companyFilter, ...scopedFilter },
     select: {
       id: true, name: true, email: true, phone: true, city: true, role: true, status: true, assignedSupport: true, internalNotes: true, createdAt: true,
       projects: { select: { id: true, budget: true, status: true } },
@@ -475,9 +538,10 @@ app.get('/api/customers', auth(STAFF_ROLES), async (_req, res) => {
   res.json(customers);
 });
 
-app.get('/api/customers/:id/360', auth(STAFF_ROLES), async (req, res) => {
+app.get('/api/customers/:id/360', auth(), requirePermission('customers', 'VIEW'), async (req, res) => {
+  const companyFilter = req.authScope === 'GLOBAL' ? {} : { companyId: req.user.companyId || 'default' };
   const customer = await prisma.user.findFirst({
-    where: { id: req.params.id, role: 'CUSTOMER' },
+    where: { id: req.params.id, role: { in: ['CUSTOMER', 'CLIENT'] }, ...companyFilter },
     select: {
       id: true, name: true, email: true, phone: true, city: true, status: true, assignedSupport: true, internalNotes: true, createdAt: true, updatedAt: true,
       properties: { orderBy: { createdAt: 'desc' } },
@@ -586,14 +650,44 @@ app.post('/api/users', auth(['SUPER_ADMIN', 'ADMIN']), async (req, res) => {
   res.status(201).json(safeUser(user));
 });
 
-app.patch('/api/users/:id', auth(['SUPER_ADMIN', 'ADMIN']), async (req, res) => {
-  const updated = await prisma.user.update({ where: { id: req.params.id }, data: req.body });
+app.patch('/api/users/:id', auth(), requirePermission('user_management', 'EDIT'), async (req, res) => {
+  const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+  if (!target) return res.status(404).json({ message: 'User not found' });
+  if (req.authScope !== 'GLOBAL' && target.companyId !== (req.user.companyId || 'default')) {
+    return res.status(404).json({ message: 'User not found' });
+  }
+  const { name, phone, city, role, status, department, teamId, assignedLocation } = req.body || {};
+  if (role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
+    return res.status(403).json({ message: 'Only SUPER_ADMIN can assign SUPER_ADMIN role' });
+  }
+  if (target.id === req.user.id && role && role !== req.user.role) {
+    return res.status(403).json({ message: 'Users cannot modify their own role' });
+  }
+  const shouldBumpToken = Boolean((role && role !== target.role) || (status && status !== 'ACTIVE'));
+  const updated = await prisma.user.update({
+    where: { id: target.id },
+    data: {
+      ...(name ? { name: String(name).trim() } : {}),
+      ...(phone !== undefined ? { phone } : {}),
+      ...(city !== undefined ? { city } : {}),
+      ...(role ? { role } : {}),
+      ...(status ? { status } : {}),
+      ...(department !== undefined ? { department } : {}),
+      ...(teamId !== undefined ? { teamId } : {}),
+      ...(assignedLocation !== undefined ? { assignedLocation } : {}),
+      ...(shouldBumpToken ? { tokenVersion: { increment: 1 } } : {})
+    }
+  });
   res.json(safeUser(updated));
 });
 
 // ── PROPERTIES ─────────────────────────────────────────────────────────────────
-app.get('/api/properties', auth(), async (req, res) => {
-  const where = req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {};
+app.get('/api/properties', auth(), requirePermission('properties', 'VIEW'), async (req, res) => {
+  const where = isCustomerRole(req.user.role)
+    ? { customerId: req.user.id }
+    : (req.authScope === 'GLOBAL' || req.authScope === 'COMPANY')
+      ? {}
+      : { projects: { some: buildProjectScopeWhere(req.user, req.authScope) } };
   const properties = await prisma.property.findMany({
     where,
     include: { customer: { select: { name: true, email: true } }, _count: { select: { projects: true } } },
@@ -673,10 +767,11 @@ app.delete('/api/properties/:id', auth(), async (req, res) => {
 });
 
 // ── PROJECTS & REQUIREMENT WIZARD ──────────────────────────────────────────────
-app.get('/api/projects', auth(), async (req, res) => {
+app.get('/api/projects', auth(), requirePermission('projects', 'VIEW'), async (req, res) => {
   const { search, status } = req.query;
+  const scopeWhere = buildProjectScopeWhere(req.user, req.authScope);
   const where = {
-    ...(req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {}),
+    ...scopeWhere,
     ...(status && status !== 'ALL' ? { status: String(status) } : {})
   };
   let projects = await prisma.project.findMany({
@@ -1518,6 +1613,7 @@ Clearly mark AI cost/quantity estimates as advisory suggestions subject to BOQ e
 // ── MODULAR ENTERPRISE ERP ROUTERS ─────────────────────────────────────────────
 app.use('/api/crm', crmRoutes);
 app.use('/api/meta', metaRoutes);
+app.use('/api/rbac', rbacRoutes);
 app.use('/api', workOrderRoutes);
 app.use('/api/partners', partnerRoutes);
 app.use('/api/labour', labourRoutes);
@@ -1547,6 +1643,7 @@ process.on('unhandledRejection', (err) => {
 
 const PORT = process.env.PORT || 4000;
 seedIfEmpty()
+  .then(() => seedRbacIfEmpty())
   .catch((err) => console.error('Initial seed warning:', err.message))
   .finally(() => {
     app.listen(PORT, () => console.log(`Aura Interiors API running on http://localhost:${PORT}`));

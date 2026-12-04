@@ -1,7 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
-import { auth, recordAudit, accessibleProject } from '../middleware/auth.js';
-import { prisma, STAFF_ROLES, WORKFORCE_ROLES, FINANCE_ROLES, makeDocNumber } from '../utils/roles.js';
+import { auth, recordAudit, accessibleProject, requirePermission } from '../middleware/auth.js';
+import { prisma, STAFF_ROLES, WORKFORCE_ROLES, FINANCE_ROLES, isCustomerRole, makeDocNumber } from '../utils/roles.js';
 import { calculateProjectQuantities, round2 } from '../services/quantityEngine.js';
 import { computeProjectCosting } from '../services/costingEngine.js';
 import { buildProjectExcelWorkbook } from '../services/excelExportService.js';
@@ -442,8 +442,11 @@ router.post('/labour/work-logs', auth(WORKFORCE_ROLES), async (req, res) => {
 });
 
 // ── CENTRAL PROJECT COSTING ENGINE ────────────────────────────────────────────
-router.get('/projects/:id/costing', auth(STAFF_ROLES), async (req, res) => {
-  const project = await prisma.project.findUnique({ where: { id: req.params.id } });
+router.get('/projects/:id/costing', auth(), requirePermission('projects', 'VIEW'), async (req, res) => {
+  if (isCustomerRole(req.user.role)) {
+    return res.status(403).json({ message: 'Internal project costing is restricted to studio staff.' });
+  }
+  const project = await accessibleProject(req.params.id, req.user, 'projects', 'VIEW');
   if (!project) return res.status(404).json({ message: 'Project not found' });
 
   const [boqItems, bomItems, labourRequirements, labourPayments, purchaseOrders, vendorPayments, expenses, invoices, configSetting] = await Promise.all([
@@ -527,7 +530,9 @@ router.post('/projects/:id/costing/revisions', auth(FINANCE_ROLES.concat(['ESTIM
 });
 
 // ── GENUINE 12-SHEET EXCEL WORKBOOK EXPORT ────────────────────────────────────
-router.post('/projects/:id/export/excel', auth(STAFF_ROLES), async (req, res) => {
+router.post('/projects/:id/export/excel', auth(), requirePermission('projects', 'EXPORT'), async (req, res) => {
+  const scoped = await accessibleProject(req.params.id, req.user, 'projects', 'EXPORT');
+  if (!scoped) return res.status(404).json({ message: 'Project not found' });
   const ctx = await loadProjectEngineeringContext(req.params.id);
   if (!ctx.project) return res.status(404).json({ message: 'Project not found' });
 

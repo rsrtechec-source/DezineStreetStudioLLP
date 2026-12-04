@@ -1,13 +1,15 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { auth, recordAudit } from '../middleware/auth.js';
+import { auth, requirePermission, recordAudit } from '../middleware/auth.js';
 import { prisma, STAFF_ROLES, FINANCE_ROLES } from '../utils/roles.js';
+import { buildProjectScopeWhere } from '../services/rbacService.js';
 
 const router = express.Router();
 
 // ── UNIFIED FINANCE SUMMARY (CUSTOMERS, VENDORS, SUPPLIERS, LABOUR, EXPENSES) ─
-router.get('/finance/summary', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/finance/summary', auth(), requirePermission('finance', 'VIEW'), async (req, res) => {
+  const projScope = buildProjectScopeWhere(req.user, req.authScope);
   const [invoices, vendorPayments, labourPayments, expenses, purchaseOrders, projects] = await Promise.all([
     prisma.invoice.findMany({ include: { project: { select: { id: true, name: true, projectNumber: true, customer: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' } }),
     prisma.vendorPayment.findMany({ include: { vendor: { select: { id: true, name: true, partnerType: true } }, project: { select: { id: true, name: true, projectNumber: true } } }, orderBy: { createdAt: 'desc' } }),
@@ -72,7 +74,7 @@ router.get('/finance/summary', auth(STAFF_ROLES), async (_req, res) => {
 });
 
 // ── MANAGEMENT REPORTS (ALL 9 REPORTS COMPUTED FROM DB) ────────────────────────
-router.get('/reports/overview', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/reports/overview', auth(), requirePermission('reports', 'VIEW'), async (req, res) => {
   const [
     leads,
     siteVisits,
@@ -181,9 +183,10 @@ router.get('/reports/overview', auth(STAFF_ROLES), async (_req, res) => {
 });
 
 // ── EMPLOYEES DIRECTORY ────────────────────────────────────────────────────────
-router.get('/employees', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/employees', auth(), requirePermission('user_management', 'VIEW'), async (req, res) => {
+  const companyFilter = req.authScope === 'GLOBAL' ? {} : { companyId: req.user.companyId || 'default' };
   const employees = await prisma.user.findMany({
-    where: { role: { notIn: ['CUSTOMER'] } },
+    where: { ...companyFilter, role: { notIn: ['CUSTOMER', 'CLIENT'] } },
     select: {
       id: true, name: true, email: true, phone: true, role: true, status: true,
       city: true, department: true, designation: true, employeeCode: true, joinDate: true, createdAt: true

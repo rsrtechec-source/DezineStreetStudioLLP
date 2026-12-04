@@ -1,12 +1,12 @@
 import express from 'express';
 import { z } from 'zod';
-import { auth, recordAudit } from '../middleware/auth.js';
+import { auth, requirePermission, recordAudit } from '../middleware/auth.js';
 import { prisma, STAFF_ROLES, PROCUREMENT_ROLES, FINANCE_ROLES, makeDocNumber } from '../utils/roles.js';
 
 const router = express.Router();
 
 // Dedicated Vendors (Service/Execution Contractors) & Suppliers (Material Wholesalers)
-router.get('/vendors', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/vendors', auth(), requirePermission('vendors', 'VIEW'), async (_req, res) => {
   const vendors = await prisma.vendor.findMany({
     where: { partnerType: 'VENDOR' },
     include: {
@@ -19,7 +19,7 @@ router.get('/vendors', auth(STAFF_ROLES), async (_req, res) => {
   res.json(vendors);
 });
 
-router.get('/suppliers', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/suppliers', auth(), requirePermission('vendors', 'VIEW'), async (_req, res) => {
   const suppliers = await prisma.vendor.findMany({
     where: { partnerType: 'SUPPLIER' },
     include: {

@@ -49,13 +49,14 @@ export default function Sidebar({
   activeNav,
   setActiveNav,
   user,
+  permissions,
   onLogout,
   collapsed,
   setCollapsed,
   mobileOpen,
   setMobileOpen
 }) {
-  const isCustomer = user?.role === 'CUSTOMER';
+  const isCustomer = user?.role === 'CUSTOMER' || user?.role === 'CLIENT';
 
   const customerSections = [
     {
@@ -102,93 +103,105 @@ export default function Sidebar({
     {
       title: 'EXECUTIVE',
       items: [
-        { id: 'Overview', label: 'Dashboard', icon: LayoutDashboard },
-        { id: 'Analytics', label: 'Analytics', icon: BarChart3 },
-        { id: 'Reports', label: 'Management Reports', icon: TrendingUp }
+        { id: 'Overview', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
+        { id: 'Analytics', label: 'Analytics', icon: BarChart3, perm: 'analytics' },
+        { id: 'Reports', label: 'Management Reports', icon: TrendingUp, perm: 'reports' }
       ]
     },
     {
       title: 'CRM & SALES',
       items: [
-        { id: 'Leads', label: 'Leads Pipeline', icon: UserPlus },
-        { id: 'Follow-ups', label: 'Follow-Ups', icon: PhoneCall },
-        { id: 'Site Visits', label: 'Site Visits', icon: MapPin },
-        { id: 'Customers', label: 'Customers 360', icon: Users },
-        { id: 'Properties', label: 'Properties', icon: Building2 }
+        { id: 'Leads', label: 'Leads Pipeline', icon: UserPlus, perm: 'leads' },
+        { id: 'Follow-ups', label: 'Follow-Ups', icon: PhoneCall, perm: 'followups' },
+        { id: 'Site Visits', label: 'Site Visits', icon: MapPin, perm: 'site_visits' },
+        { id: 'Customers', label: 'Customers 360', icon: Users, perm: 'customers' },
+        { id: 'Properties', label: 'Properties', icon: Building2, perm: 'properties' }
       ]
     },
     {
       title: 'DESIGN MANAGEMENT',
       items: [
-        { id: '2D Designer', label: '2D Planner', icon: Compass },
-        { id: '3D Visualization', label: '3D Visualization', icon: Box },
-        { id: 'Design Approvals', label: 'Design Approvals', icon: Award },
-        { id: 'Materials', label: 'Materials Catalogue', icon: Layers }
+        { id: '2D Designer', label: '2D Planner', icon: Compass, perm: 'two_d_planner' },
+        { id: '3D Visualization', label: '3D Visualization', icon: Box, perm: 'three_d_visualization' },
+        { id: 'Design Approvals', label: 'Design Approvals', icon: Award, perm: 'design_approvals' },
+        { id: 'Materials', label: 'Materials Catalogue', icon: Layers, perm: 'procurement' }
       ]
     },
     {
       title: 'COMMERCIAL MANAGEMENT',
       items: [
-        { id: 'BOQ & BOM', label: 'Estimates · BOQ & BOM', icon: Calculator },
-        { id: 'Proposals', label: 'Quotations', icon: FileText },
-        { id: 'Work Orders', label: 'Work Orders', icon: Briefcase }
+        { id: 'BOQ & BOM', label: 'Estimates · BOQ & BOM', icon: Calculator, perm: 'projects' },
+        { id: 'Proposals', label: 'Quotations', icon: FileText, perm: 'projects' },
+        { id: 'Work Orders', label: 'Work Orders', icon: Briefcase, perm: 'projects' }
       ]
     },
     {
       title: 'PROJECT OPERATIONS',
       items: [
-        { id: 'Projects', label: 'Projects', icon: FolderKanban },
-        { id: 'Work Execution', label: 'Work Execution & Handover', icon: Award },
-        { id: 'Project Tracking', label: 'Tasks & Milestones', icon: CheckSquare },
-        { id: 'Daily Site Reports', label: 'Daily Site Reports', icon: ClipboardCheck },
-        { id: 'Quality & Safety', label: 'Quality & Safety', icon: ShieldCheck }
+        { id: 'Projects', label: 'Projects', icon: FolderKanban, perm: 'projects' },
+        { id: 'Work Execution', label: 'Work Execution & Handover', icon: Award, perm: 'tasks' },
+        { id: 'Project Tracking', label: 'Tasks & Milestones', icon: CheckSquare, perm: 'tasks' },
+        { id: 'Daily Site Reports', label: 'Daily Site Reports', icon: ClipboardCheck, perm: 'tasks' },
+        { id: 'Quality & Safety', label: 'Quality & Safety', icon: ShieldCheck, perm: 'tasks' }
       ]
     },
     {
       title: 'PROCUREMENT & STORES',
       items: [
-        { id: 'Suppliers', label: 'Suppliers', icon: Package },
-        { id: 'Vendors', label: 'Vendors & Contractors', icon: Truck },
-        { id: 'Purchase Requests', label: 'Purchase Requests', icon: FileSpreadsheet },
-        { id: 'Procurement', label: 'Purchase Orders', icon: ShoppingCart },
-        { id: 'Goods Receipt Notes', label: 'Goods Receipt Notes', icon: PackageCheck },
-        { id: 'Inventory', label: 'Inventory & Site Issue', icon: ArrowDownUp }
+        { id: 'Suppliers', label: 'Suppliers', icon: Package, perm: 'vendors' },
+        { id: 'Vendors', label: 'Vendors & Contractors', icon: Truck, perm: 'vendors' },
+        { id: 'Purchase Requests', label: 'Purchase Requests', icon: FileSpreadsheet, perm: 'procurement' },
+        { id: 'Procurement', label: 'Purchase Orders', icon: ShoppingCart, perm: 'procurement' },
+        { id: 'Goods Receipt Notes', label: 'Goods Receipt Notes', icon: PackageCheck, perm: 'inventory' },
+        { id: 'Inventory', label: 'Inventory & Site Issue', icon: ArrowDownUp, perm: 'inventory' }
       ]
     },
     {
       title: 'WORKFORCE',
       items: [
-        { id: 'Labour Management', label: 'Labour Management', icon: HardHat },
-        { id: 'Attendance', label: 'Attendance', icon: CalendarCheck },
-        { id: 'Labour Allocation', label: 'Labour Allocation', icon: Users },
-        { id: 'Wage Management', label: 'Wage Management', icon: DollarSign }
+        { id: 'Labour Management', label: 'Labour Management', icon: HardHat, perm: 'labour' },
+        { id: 'Attendance', label: 'Attendance', icon: CalendarCheck, perm: 'attendance' },
+        { id: 'Labour Allocation', label: 'Labour Allocation', icon: Users, perm: 'labour' },
+        { id: 'Wage Management', label: 'Wage Management', icon: DollarSign, perm: 'labour' }
       ]
     },
     {
       title: 'FINANCE',
       items: [
-        { id: 'Payments', label: 'Customer Payments', icon: CreditCard },
-        { id: 'Supplier Payments', label: 'Supplier Payments', icon: Receipt },
-        { id: 'Vendor Payments', label: 'Vendor Payments', icon: Receipt },
-        { id: 'Labour Payments', label: 'Labour Payments', icon: DollarSign },
-        { id: 'Expenses', label: 'Expenses & Margins', icon: TrendingUp }
+        { id: 'Payments', label: 'Customer Payments', icon: CreditCard, perm: 'invoices' },
+        { id: 'Supplier Payments', label: 'Supplier Payments', icon: Receipt, perm: 'payments' },
+        { id: 'Vendor Payments', label: 'Vendor Payments', icon: Receipt, perm: 'payments' },
+        { id: 'Labour Payments', label: 'Labour Payments', icon: DollarSign, perm: 'payments' },
+        { id: 'Expenses', label: 'Expenses & Margins', icon: TrendingUp, perm: 'expenses' }
       ]
     },
     {
       title: 'ADMINISTRATION',
       items: [
-        { id: 'Employees', label: 'Employees', icon: Users },
-        { id: 'Users & Roles', label: 'Users & Roles', icon: Shield },
-        { id: 'Documents', label: 'Documents', icon: FolderOpen },
-        { id: 'Support', label: 'Client Tickets', icon: MessageSquare },
-        { id: 'AI Assistant', label: 'AI Studio Assistant', icon: Bot },
-        { id: 'Audit Logs', label: 'Audit Logs', icon: ClipboardList },
-        { id: 'Settings', label: 'Settings', icon: Settings }
+        { id: 'Employees', label: 'Employees', icon: Users, perm: 'user_management' },
+        { id: 'Users & Roles', label: 'Users & Roles', icon: Shield, perm: 'user_management' },
+        { id: 'Documents', label: 'Documents', icon: FolderOpen, perm: 'documents' },
+        { id: 'Support', label: 'Client Tickets', icon: MessageSquare, perm: 'dashboard' },
+        { id: 'AI Assistant', label: 'AI Studio Assistant', icon: Bot, perm: 'dashboard' },
+        { id: 'Audit Logs', label: 'Audit Logs', icon: ClipboardList, perm: 'settings' },
+        { id: 'Settings', label: 'Settings', icon: Settings, perm: 'dashboard' }
       ]
     }
   ];
 
-  const sections = isCustomer ? customerSections : adminSections;
+  const isPrivilegedAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'BUSINESS_ADMIN';
+  const filteredAdminSections = adminSections
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((item) => {
+        if (isPrivilegedAdmin || !permissions) return true;
+        if (!item.perm) return true;
+        return Boolean(permissions[item.perm]);
+      })
+    }))
+    .filter((sec) => sec.items.length > 0);
+
+  const sections = isCustomer ? customerSections : filteredAdminSections;
 
   const handleSelect = (id) => {
     setActiveNav(id);

@@ -1,8 +1,9 @@
 import express from 'express';
 import { z } from 'zod';
-import { auth, recordAudit } from '../middleware/auth.js';
+import { auth, requirePermission, recordAudit } from '../middleware/auth.js';
 import { prisma, STAFF_ROLES, CRM_ROLES, makeDocNumber } from '../utils/roles.js';
 import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from '../utils/normalize.js';
+import { buildLeadScopeWhere, buildProjectScopeWhere } from '../services/rbacService.js';
 
 const router = express.Router();
 
@@ -21,10 +22,12 @@ const LEAD_STAGES = [
 
 const TERMINAL_LOCKED = ['CONVERTED'];
 
-router.get('/leads', auth(STAFF_ROLES), async (req, res) => {
+router.get('/leads', auth(), requirePermission('leads', 'VIEW'), async (req, res) => {
   const { stage, source, priority, search, page, limit } = req.query;
+  const scopeWhere = buildLeadScopeWhere(req.user, req.authScope);
   const leads = await prisma.lead.findMany({
     where: {
+      ...scopeWhere,
       ...(stage && stage !== 'ALL' ? { stage: String(stage) } : {}),
       ...(source && source !== 'ALL' ? { source: String(source) } : {}),
       ...(priority && priority !== 'ALL' ? { priority: String(priority) } : {})
@@ -80,7 +83,7 @@ router.get('/leads', auth(STAFF_ROLES), async (req, res) => {
   res.json(enriched);
 });
 
-router.post('/leads', auth(STAFF_ROLES), async (req, res) => {
+router.post('/leads', auth(), requirePermission('leads', 'CREATE'), async (req, res) => {
   const preCleaned = {
     ...req.body,
     name: typeof req.body?.name === 'string' ? req.body.name.trim() : req.body?.name,
@@ -161,6 +164,9 @@ router.post('/leads', auth(STAFF_ROLES), async (req, res) => {
       ...leadData,
       email: emailNorm,
       normalizedPhone: phoneNorm || null,
+      assignedUserId: req.body.assignedUserId || req.user.id,
+      createdById: req.user.id,
+      companyId: req.user.companyId || 'default',
       stage: 'NEW',
       statusUpdatedAt: new Date(),
       statusUpdatedBy: req.user.name
@@ -173,7 +179,7 @@ router.post('/leads', auth(STAFF_ROLES), async (req, res) => {
   res.status(201).json(lead);
 });
 
-router.patch('/leads/:id', auth(STAFF_ROLES), async (req, res) => {
+router.patch('/leads/:id', auth(), requirePermission('leads', 'EDIT'), async (req, res) => {
   const schema = z.object({
     name: z.string().min(2).optional(),
     email: z.string().email().optional(),
@@ -196,8 +202,9 @@ router.patch('/leads/:id', auth(STAFF_ROLES), async (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: 'Invalid lead update fields' });
 
-  const existing = await prisma.lead.findUnique({ where: { id: req.params.id } });
-  if (!existing) return res.status(404).json({ message: 'Lead not found' });
+  const scopeWhere = buildLeadScopeWhere(req.user, req.authScope);
+  const existing = await prisma.lead.findFirst({ where: { id: req.params.id, ...scopeWhere } });
+  if (!existing) return res.status(404).json({ message: 'Lead not found or access denied' });
 
   if (parsed.data.stage && parsed.data.stage !== existing.stage) {
     if (TERMINAL_LOCKED.includes(existing.stage)) {
@@ -226,7 +233,10 @@ router.patch('/leads/:id', auth(STAFF_ROLES), async (req, res) => {
   res.json(updated);
 });
 
-router.get('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
+router.get('/leads/:id/activities', auth(), requirePermission('leads', 'VIEW'), async (req, res) => {
+  const scopeWhere = buildLeadScopeWhere(req.user, req.authScope);
+  const lead = await prisma.lead.findFirst({ where: { id: req.params.id, ...scopeWhere }, select: { id: true } });
+  if (!lead) return res.status(404).json({ message: 'Lead not found or access denied' });
   const activities = await prisma.leadActivity.findMany({
     where: { leadId: req.params.id },
     include: { user: { select: { id: true, name: true, role: true } } },
@@ -235,7 +245,7 @@ router.get('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
   res.json(activities);
 });
 
-router.post('/leads/:id/activities', auth(STAFF_ROLES), async (req, res) => {
+router.post('/leads/:id/activities', auth(), requirePermission('followups', 'CREATE'), async (req, res) => {
   const schema = z.object({
     activityType: z.enum(['CALL', 'WHATSAPP', 'EMAIL', 'MEETING', 'FOLLOW_UP', 'NOTE']).default('CALL'),
     subject: z.string().min(2),
@@ -302,14 +312,16 @@ router.patch('/activities/:activityId', auth(STAFF_ROLES), async (req, res) => {
   res.json(upd);
 });
 
-router.get('/follow-ups', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/follow-ups', auth(), requirePermission('followups', 'VIEW'), async (req, res) => {
+  const leadScope = buildLeadScopeWhere(req.user, req.authScope);
   const [leads, activities] = await Promise.all([
     prisma.lead.findMany({
-      where: { NOT: { stage: { in: ['CONVERTED', 'WON', 'LOST'] } } },
+      where: { ...leadScope, NOT: { stage: { in: ['CONVERTED', 'WON', 'LOST'] } } },
       include: { activities: { orderBy: { createdAt: 'desc' }, take: 3 } },
       orderBy: { followUpDate: 'asc' }
     }),
     prisma.leadActivity.findMany({
+      where: { lead: leadScope },
       include: {
         lead: { select: { id: true, name: true, phone: true, stage: true, priority: true } },
         user: { select: { id: true, name: true } }
@@ -322,10 +334,16 @@ router.get('/follow-ups', auth(STAFF_ROLES), async (_req, res) => {
 });
 
 // ── SITE VISITS ────────────────────────────────────────────────────────────────
-router.get('/site-visits', auth(STAFF_ROLES), async (req, res) => {
+router.get('/site-visits', auth(), requirePermission('site_visits', 'VIEW'), async (req, res) => {
   const { status } = req.query;
+  const scopeFilter = req.authScope === 'COMPANY' || req.authScope === 'GLOBAL'
+    ? {}
+    : { OR: [{ assignedToId: req.user.id }, { project: buildProjectScopeWhere(req.user, req.authScope) }] };
   const visits = await prisma.siteVisit.findMany({
-    where: status && status !== 'ALL' ? { status: String(status) } : {},
+    where: {
+      ...scopeFilter,
+      ...(status && status !== 'ALL' ? { status: String(status) } : {})
+    },
     include: {
       lead: { select: { id: true, name: true, phone: true, email: true, city: true, stage: true } },
       project: { select: { id: true, name: true, projectNumber: true } },
@@ -416,12 +434,21 @@ router.patch('/site-visits/:id', auth(STAFF_ROLES), async (req, res) => {
   res.json(updated);
 });
 
-router.get('/analytics', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/analytics', auth(), requirePermission('leads', 'VIEW'), async (req, res) => {
+  const leadScope = buildLeadScopeWhere(req.user, req.authScope);
   const [leads, visits, pendingActivities, projects] = await Promise.all([
-    prisma.lead.findMany({ orderBy: { createdAt: 'desc' } }),
-    prisma.siteVisit.findMany(),
-    prisma.leadActivity.count({ where: { status: 'PENDING' } }),
-    prisma.project.findMany({ select: { id: true, name: true, status: true, budget: true }, orderBy: { createdAt: 'desc' } })
+    prisma.lead.findMany({ where: leadScope, orderBy: { createdAt: 'desc' } }),
+    prisma.siteVisit.findMany({
+      where: req.authScope === 'COMPANY' || req.authScope === 'GLOBAL'
+        ? {}
+        : { OR: [{ assignedToId: req.user.id }, { lead: leadScope }] }
+    }),
+    prisma.leadActivity.count({ where: { status: 'PENDING', lead: leadScope } }),
+    prisma.project.findMany({
+      where: buildProjectScopeWhere(req.user, req.authScope),
+      select: { id: true, name: true, status: true, budget: true },
+      orderBy: { createdAt: 'desc' }
+    })
   ]);
 
   const byStage = {};

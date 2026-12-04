@@ -767,45 +767,306 @@ export function SupportPage({ user, projects = [], api, notify }) {
 
 // ── 7. ADMIN SYSTEM PAGES: USERS, AUDIT LOGS & ESTIMATION SETTINGS ──────────────
 export function UsersRolesPage({ api, notify }) {
+  const [tab, setTab] = useState('users'); // users | roles
   const [users, setUsers] = useState([]);
-  const [form, setForm] = useState({ name: '', email: '', role: 'DESIGNER', city: 'Bengaluru' });
+  const [roles, setRoles] = useState([]);
+  const [permCatalog, setPermCatalog] = useState({ modules: [], actions: [], dataScopes: [] });
+  const [projects, setProjects] = useState([]);
+  const [search, setSearch] = useState('');
+  const [filterRole, setFilterRole] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL');
+  const [form, setForm] = useState({ name: '', email: '', role: 'SALES_EXECUTIVE', department: 'Sales', city: 'Bengaluru', phone: '' });
+  const [selectedRoleId, setSelectedRoleId] = useState('');
+  const [matrix, setMatrix] = useState({}); // module -> { scope, actions: Set }
+  const [newRoleForm, setNewRoleForm] = useState({ name: '', displayName: '', copyFromRoleId: '' });
+  const [assignModalUser, setAssignModalUser] = useState(null);
+  const [assignProjIds, setAssignProjIds] = useState([]);
 
-  const load = async () => { try { setUsers(await api('/api/users')); } catch {} };
-  useEffect(() => { load(); }, []);
+  const loadAll = async () => {
+    try {
+      const [uRes, rRes, pRes, prjRes] = await Promise.all([
+        api('/api/rbac/users'),
+        api('/api/rbac/roles'),
+        api('/api/rbac/permissions'),
+        api('/api/projects').catch(() => [])
+      ]);
+      setUsers(uRes || []);
+      setRoles(rRes || []);
+      setPermCatalog(pRes || { modules: [], actions: [], dataScopes: [] });
+      setProjects(prjRes || []);
+      if (rRes?.length && !selectedRoleId) {
+        selectRole(rRes[0]);
+      }
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
+
+  useEffect(() => { loadAll(); }, []);
+
+  const selectRole = (roleObj) => {
+    setSelectedRoleId(roleObj.id);
+    const next = {};
+    for (const rp of roleObj.permissions || []) {
+      const m = rp.permission.module;
+      const a = rp.permission.action;
+      if (!next[m]) next[m] = { scope: rp.dataScope || 'COMPANY', actions: new Set() };
+      next[m].actions.add(a);
+    }
+    setMatrix(next);
+  };
 
   const addStaff = async (e) => {
     e.preventDefault();
     try {
-      await api('/api/users', { method: 'POST', body: JSON.stringify(form) });
-      setForm({ name: '', email: '', role: 'DESIGNER', city: 'Bengaluru' });
-      notify('Staff account created successfully.');
-      load();
+      await api('/api/rbac/users', { method: 'POST', body: JSON.stringify(form) });
+      setForm({ name: '', email: '', role: 'SALES_EXECUTIVE', department: 'Sales', city: 'Bengaluru', phone: '' });
+      notify('User account created with RBAC scope.');
+      loadAll();
     } catch (err) { notify(err.message, 'error'); }
   };
 
+  const updateUserField = async (userId, patch) => {
+    try {
+      await api(`/api/rbac/users/${userId}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      notify('User access updated.');
+      loadAll();
+    } catch (err) { notify(err.message, 'error'); }
+  };
+
+  const revokeSessions = async (userId) => {
+    try {
+      await api(`/api/rbac/users/${userId}/revoke-sessions`, { method: 'POST', body: '{}' });
+      notify('All active sessions revoked.');
+    } catch (err) { notify(err.message, 'error'); }
+  };
+
+  const saveProjectAssignments = async () => {
+    if (!assignModalUser) return;
+    try {
+      await api(`/api/rbac/users/${assignModalUser.id}/projects`, {
+        method: 'POST',
+        body: JSON.stringify({ projectIds: assignProjIds, assignmentType: 'MEMBER' })
+      });
+      notify(`Updated project access for ${assignModalUser.name}.`);
+      setAssignModalUser(null);
+      loadAll();
+    } catch (err) { notify(err.message, 'error'); }
+  };
+
+  const toggleMatrixCell = (mod, act) => {
+    setMatrix((prev) => {
+      const cur = prev[mod] ? { scope: prev[mod].scope, actions: new Set(prev[mod].actions) } : { scope: 'ASSIGNED', actions: new Set() };
+      if (cur.actions.has(act)) cur.actions.delete(act);
+      else cur.actions.add(act);
+      return { ...prev, [mod]: cur };
+    });
+  };
+
+  const setModuleScope = (mod, scope) => {
+    setMatrix((prev) => {
+      const cur = prev[mod] ? { scope, actions: new Set(prev[mod].actions) } : { scope, actions: new Set() };
+      return { ...prev, [mod]: cur };
+    });
+  };
+
+  const saveRoleMatrix = async () => {
+    const permissions = [];
+    for (const [mod, cfg] of Object.entries(matrix)) {
+      for (const act of cfg.actions) {
+        permissions.push({ module: mod, action: act, dataScope: cfg.scope || 'COMPANY' });
+      }
+    }
+    try {
+      await api(`/api/rbac/roles/${selectedRoleId}/permissions`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissions })
+      });
+      notify('Role permissions saved & active sessions refreshed.');
+      loadAll();
+    } catch (err) { notify(err.message, 'error'); }
+  };
+
+  const createCustomRole = async (e) => {
+    e.preventDefault();
+    try {
+      const created = await api('/api/rbac/roles', { method: 'POST', body: JSON.stringify(newRoleForm) });
+      setNewRoleForm({ name: '', displayName: '', copyFromRoleId: '' });
+      notify(`Custom role ${created.name} created.`);
+      await loadAll();
+    } catch (err) { notify(err.message, 'error'); }
+  };
+
+  const filteredUsers = users.filter((u) => {
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.department || '').toLowerCase().includes(q);
+    const matchRole = filterRole === 'ALL' || u.role === filterRole;
+    const matchStatus = filterStatus === 'ALL' || u.status === filterStatus;
+    return matchSearch && matchRole && matchStatus;
+  });
+
   return (
     <div>
-      <PageHeader title="Users, Staff & Role-Based Permissions" subtitle="Manage Super Admin, Designers, Estimators, Project Managers, Contractors and Customers" />
-      <form onSubmit={addStaff} className="card" style={{ marginBottom: 20, display: 'grid', gridTemplateColumns: '1.5fr 1.5fr 1fr auto', gap: 10 }}>
-        <input className="form-input" required placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input type="email" className="form-input" required placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-        <select className="form-select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-          <option>ADMIN</option><option>DESIGNER</option><option>ESTIMATOR</option><option>PROJECT_MANAGER</option><option>PROCUREMENT</option><option>FINANCE</option><option>CONTRACTOR</option><option>VENDOR</option>
-        </select>
-        <button type="submit" className="btn btn-primary">Add Staff</button>
-      </form>
-      <div className="table-container">
-        <table className="data-table">
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>City</th><th>Status</th></tr></thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td><strong>{u.name}</strong></td><td>{u.email}</td><td><span className="badge badge-bronze">{u.role}</span></td><td>{u.city}</td><td><StatusBadge status={u.status} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <PageHeader
+        title="Users & Access Management (RBAC)"
+        subtitle="Manage studio roles, module permissions, data-level scopes, project assignments & session revocation"
+        actions={
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className={`btn btn-sm ${tab === 'users' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('users')}>Users ({users.length})</button>
+            <button type="button" className={`btn btn-sm ${tab === 'roles' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab('roles')}>Role & Permission Matrix ({roles.length})</button>
+          </div>
+        }
+      />
+
+      {tab === 'users' && (
+        <>
+          <form onSubmit={addStaff} className="card" style={{ marginBottom: 16, display: 'grid', gridTemplateColumns: '1.2fr 1.3fr 1fr 0.9fr auto', gap: 10 }}>
+            <input className="form-input" required placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input type="email" className="form-input" required placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <select className="form-select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+            </select>
+            <input className="form-input" placeholder="Department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
+            <button type="submit" className="btn btn-primary">Add User</button>
+          </form>
+
+          <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+            <input className="form-input" style={{ maxWidth: 280 }} placeholder="Search user, email, department..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            <select className="form-select" style={{ maxWidth: 200 }} value={filterRole} onChange={(e) => setFilterRole(e.target.value)}>
+              <option value="ALL">All Roles</option>
+              {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+            </select>
+            <select className="form-select" style={{ maxWidth: 160 }} value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="SUSPENDED">SUSPENDED</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+
+          <div className="table-container">
+            <table className="data-table">
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Assigned Projects</th><th>Status</th><th>Access Controls</th></tr></thead>
+              <tbody>
+                {filteredUsers.map((u) => (
+                  <tr key={u.id}>
+                    <td><strong>{u.name}</strong></td>
+                    <td>{u.email}</td>
+                    <td>
+                      <select className="form-select" style={{ fontSize: 12, padding: '4px 6px' }} value={u.role} onChange={(e) => updateUserField(u.id, { role: e.target.value })}>
+                        {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+                      </select>
+                    </td>
+                    <td>{u.department || '—'}</td>
+                    <td>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setAssignModalUser(u); setAssignProjIds((u.projectAccess || []).map((pa) => pa.projectId)); }}>
+                        {u.projectAccess?.length || 0} Project(s)
+                      </button>
+                    </td>
+                    <td>
+                      <select className="form-select" style={{ fontSize: 12, padding: '4px 6px' }} value={u.status} onChange={(e) => updateUserField(u.id, { status: e.target.value })}>
+                        <option value="ACTIVE">ACTIVE</option>
+                        <option value="SUSPENDED">SUSPENDED</option>
+                        <option value="INACTIVE">INACTIVE</option>
+                      </select>
+                    </td>
+                    <td>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => revokeSessions(u.id)}>Revoke Sessions</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {tab === 'roles' && (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <form onSubmit={createCustomRole} className="card" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1fr auto', gap: 10 }}>
+            <input className="form-input" required placeholder="Role Key (e.g. DESIGN_LEAD)" value={newRoleForm.name} onChange={(e) => setNewRoleForm({ ...newRoleForm, name: e.target.value })} />
+            <input className="form-input" required placeholder="Display Name" value={newRoleForm.displayName} onChange={(e) => setNewRoleForm({ ...newRoleForm, displayName: e.target.value })} />
+            <select className="form-select" value={newRoleForm.copyFromRoleId} onChange={(e) => setNewRoleForm({ ...newRoleForm, copyFromRoleId: e.target.value })}>
+              <option value="">Start Blank</option>
+              {roles.map((r) => <option key={r.id} value={r.id}>Clone from {r.name}</option>)}
+            </select>
+            <button type="submit" className="btn btn-bronze">Create Role</button>
+          </form>
+
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <strong>Editing Role:</strong>
+                <select className="form-select" style={{ minWidth: 240 }} value={selectedRoleId} onChange={(e) => {
+                  const found = roles.find((r) => r.id === e.target.value);
+                  if (found) selectRole(found);
+                }}>
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name} ({r._count?.users || 0} users)</option>)}
+                </select>
+              </div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={saveRoleMatrix}>Save Permission Matrix</button>
+            </div>
+
+            <div className="table-container">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Module</th>
+                    <th>Data Scope</th>
+                    {(permCatalog.actions || []).map((act) => <th key={act} style={{ textAlign: 'center' }}>{act}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(permCatalog.modules || []).map((mod) => {
+                    const row = matrix[mod] || { scope: 'ASSIGNED', actions: new Set() };
+                    return (
+                      <tr key={mod}>
+                        <td><strong>{mod}</strong></td>
+                        <td>
+                          <select className="form-select" style={{ fontSize: 11, padding: '3px 6px' }} value={row.scope} onChange={(e) => setModuleScope(mod, e.target.value)}>
+                            {(permCatalog.dataScopes || []).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
+                          </select>
+                        </td>
+                        {(permCatalog.actions || []).map((act) => (
+                          <td key={act} style={{ textAlign: 'center' }}>
+                            <input type="checkbox" checked={row.actions.has(act)} onChange={() => toggleMatrixCell(mod, act)} />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assignModalUser && (
+        <div className="modal-backdrop" onClick={() => setAssignModalUser(null)}>
+          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <h3 className="card-title" style={{ marginBottom: 10 }}>Assign Projects — {assignModalUser.name}</h3>
+            <div style={{ maxHeight: 280, overflowY: 'auto', display: 'grid', gap: 8, marginBottom: 14 }}>
+              {projects.map((p) => (
+                <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={assignProjIds.includes(p.id)}
+                    onChange={(e) => {
+                      setAssignProjIds((prev) => e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id));
+                    }}
+                  />
+                  <span><strong>{p.projectNumber}</strong> — {p.name}</span>
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setAssignModalUser(null)}>Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={saveProjectAssignments}>Save Assignments</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

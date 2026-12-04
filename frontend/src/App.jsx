@@ -45,6 +45,7 @@ const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://local
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('token') || '');
   const [user, setUser] = useState(JSON.parse(localStorage.getItem('user') || 'null'));
+  const [permissions, setPermissions] = useState(JSON.parse(localStorage.getItem('permissions') || 'null'));
   const [currentPath, setCurrentPath] = useState(window.location.pathname || '/');
   const [showPublicSite, setShowPublicSite] = useState(!localStorage.getItem('token'));
 
@@ -88,16 +89,22 @@ export default function App() {
   async function loadWorkspace() {
     if (!token) return;
     try {
-      const [dash, mats, notifs] = await Promise.all([
+      const [meRes, dash, mats, notifs] = await Promise.all([
+        api('/api/auth/me').catch(() => null),
         api('/api/dashboard'),
         api('/api/materials'),
         api('/api/notifications')
       ]);
+      if (meRes?.permissions) {
+        setPermissions(meRes.permissions);
+        localStorage.setItem('permissions', JSON.stringify(meRes.permissions));
+      }
       setData(dash);
       setMaterials(mats);
       setNotifications(notifs);
 
-      if (user?.role !== 'CUSTOMER') {
+      const activePerms = meRes?.permissions || permissions;
+      if (user?.role !== 'CUSTOMER' && user?.role !== 'CLIENT' && (!activePerms || activePerms.customers)) {
         const custs = await api('/api/customers').catch(() => []);
         setCustomers(custs);
       }
@@ -156,22 +163,32 @@ export default function App() {
   const getLandingNavForRole = (role) => {
     switch (role) {
       case 'SALES_EXECUTIVE': return 'Leads';
+      case 'ARCHITECT':
+      case 'INTERIOR_DESIGNER':
       case 'DESIGNER': return '2D Designer';
+      case 'THREE_D_VISUALIZER': return '3D Visualization';
       case 'PROJECT_MANAGER': return 'Project Tracking';
       case 'SITE_SUPERVISOR': return 'Daily Site Reports';
       case 'ESTIMATOR': return 'BOQ & BOM';
       case 'FINANCE_MANAGER':
+      case 'ACCOUNTANT':
       case 'FINANCE': return 'Payments';
       case 'PROCUREMENT_MANAGER':
+      case 'STORE_MANAGER':
       case 'PROCUREMENT': return 'Purchase Requests';
+      case 'HR_MANAGER':
       case 'LABOUR_MANAGER': return 'Labour Management';
       default: return 'Overview';
     }
   };
 
-  const handleAuthSuccess = (newToken, newUser) => {
+  const handleAuthSuccess = (newToken, newUser, newPerms = null) => {
     localStorage.setItem('token', newToken);
     localStorage.setItem('user', JSON.stringify(newUser));
+    if (newPerms) {
+      localStorage.setItem('permissions', JSON.stringify(newPerms));
+      setPermissions(newPerms);
+    }
     setToken(newToken);
     setUser(newUser);
     setSelectedProject(null);
@@ -179,7 +196,7 @@ export default function App() {
     const landingNav = getLandingNavForRole(newUser?.role);
     setActiveNav(landingNav);
     setShowPublicSite(false);
-    pushPath(newUser?.role === 'CUSTOMER' ? '/customer/dashboard' : '/admin/dashboard');
+    pushPath(newUser?.role === 'CUSTOMER' || newUser?.role === 'CLIENT' ? '/customer/dashboard' : '/admin/dashboard');
   };
 
   function handleLogout() {
@@ -251,12 +268,58 @@ export default function App() {
   const currentFull = activeProjectFull || selectedProject;
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  const NAV_PERM_MAP = {
+    Analytics: 'analytics',
+    Reports: 'reports',
+    Leads: 'leads',
+    'Follow-ups': 'followups',
+    'Site Visits': 'site_visits',
+    Customers: 'customers',
+    Properties: 'properties',
+    '2D Designer': 'two_d_planner',
+    '3D Visualization': 'three_d_visualization',
+    'Design Approvals': 'design_approvals',
+    Materials: 'procurement',
+    'BOQ & BOM': 'projects',
+    Proposals: 'projects',
+    'Work Orders': 'projects',
+    Projects: 'projects',
+    'Work Execution': 'tasks',
+    'Project Tracking': 'tasks',
+    'Daily Site Reports': 'tasks',
+    'Quality & Safety': 'tasks',
+    Suppliers: 'vendors',
+    Vendors: 'vendors',
+    'Purchase Requests': 'procurement',
+    Procurement: 'procurement',
+    'Goods Receipt Notes': 'inventory',
+    Inventory: 'inventory',
+    'Labour Management': 'labour',
+    Attendance: 'attendance',
+    'Labour Allocation': 'labour',
+    'Wage Management': 'labour',
+    Payments: 'invoices',
+    'Supplier Payments': 'payments',
+    'Vendor Payments': 'payments',
+    'Labour Payments': 'payments',
+    Expenses: 'expenses',
+    Employees: 'user_management',
+    'Users & Roles': 'user_management',
+    Documents: 'documents',
+    'Audit Logs': 'settings'
+  };
+
+  const isPrivilegedAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN' || user?.role === 'BUSINESS_ADMIN';
+  const requiredMod = NAV_PERM_MAP[activeNav];
+  const isNavDenied = Boolean(!isCustomer && !isPrivilegedAdmin && permissions && requiredMod && !permissions[requiredMod]);
+
   return (
     <div className="app-container">
       <Sidebar
         activeNav={activeNav}
         setActiveNav={setActiveNav}
         user={user}
+        permissions={permissions}
         onLogout={handleLogout}
         collapsed={sidebarCollapsed}
         setCollapsed={setSidebarCollapsed}
@@ -281,6 +344,18 @@ export default function App() {
         />
 
         <main className="page-body">
+          {isNavDenied ? (
+            <div className="card" style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center', padding: 32 }}>
+              <h2 style={{ marginBottom: 8 }}>403 — Access Denied</h2>
+              <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 16 }}>
+                Your role (<strong>{user?.role}</strong>) does not have permission to access <strong>{activeNav}</strong>.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={() => setActiveNav('Overview')}>
+                Return to Authorized Dashboard
+              </button>
+            </div>
+          ) : (
+            <>
           {activeNav === 'Overview' && (
             isCustomer ? (
               <CustomerDashboard user={user} data={data} onOpenProject={openProjectWorkspace} onNavigate={setActiveNav} />
@@ -495,6 +570,8 @@ export default function App() {
 
           {(activeNav === 'Settings' || activeNav === 'Profile') && (
             <SettingsPage user={user} api={api} notify={notify} />
+          )}
+            </>
           )}
         </main>
       </div>
