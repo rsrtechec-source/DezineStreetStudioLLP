@@ -352,6 +352,14 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                   >
                     <Link2 size={14} /> Import from Google Sheets (Link)
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => { setSheetsMenuOpen(false); setShowMetaModal(true); }}
+                  >
+                    <Share2 size={14} /> Import from Meta Lead Ads
+                  </button>
                   <div style={{ borderTop: '1px solid #EAE4D9', margin: '2px 0' }} />
                   <button
                     type="button"
@@ -360,7 +368,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                     disabled={exportingSheet}
                     onClick={() => { setSheetsMenuOpen(false); downloadSheetFile('xlsx'); }}
                   >
-                    <Download size={14} /> {exportingSheet ? 'Downloading...' : 'Download Data in Excel (.xlsx)'}
+                    <Download size={14} /> {exportingSheet ? 'Exporting...' : 'Export to Excel (.xlsx)'}
                   </button>
                   <button
                     type="button"
@@ -369,15 +377,15 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                     disabled={exportingSheet}
                     onClick={() => { setSheetsMenuOpen(false); downloadSheetFile('csv'); }}
                   >
-                    <FileSpreadsheet size={14} /> Download for Google Sheets (.csv)
+                    <FileSpreadsheet size={14} /> Export to Google Sheets (.csv)
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     style={{ justifyContent: 'flex-start', width: '100%' }}
-                    onClick={() => { setSheetsMenuOpen(false); setShowMetaModal(true); }}
+                    onClick={() => { setSheetsMenuOpen(false); setPickedFile(null); setSheetModalTab('export'); setShowSheetModal(true); }}
                   >
-                    <Share2 size={14} /> Import from Meta Lead Ads
+                    <Download size={14} /> Export Options & Templates
                   </button>
                 </div>
               )}
