@@ -309,7 +309,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                 className="btn btn-primary btn-sm"
                 onClick={() => setSheetsMenuOpen((o) => !o)}
               >
-                <FileSpreadsheet size={14} /> Excel Sheets <ChevronDown size={13} />
+                <Upload size={14} /> Import <ChevronDown size={13} />
               </button>
               {sheetsMenuOpen && (
                 <div
@@ -317,7 +317,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                     position: 'absolute',
                     top: 'calc(100% + 6px)',
                     right: 0,
-                    minWidth: 260,
+                    minWidth: 270,
                     background: '#FFFFFF',
                     border: '1px solid #DFD9CE',
                     borderRadius: 10,
@@ -334,7 +334,15 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                     style={{ justifyContent: 'flex-start', width: '100%' }}
                     onClick={() => { setSheetsMenuOpen(false); laptopFileRef.current?.click(); }}
                   >
-                    <Upload size={14} /> Import File from Laptop (Any File)
+                    <Upload size={14} /> Import Any File from Laptop
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => { setSheetsMenuOpen(false); laptopFileRef.current?.click(); }}
+                  >
+                    <FileSpreadsheet size={14} /> Upload Excel Sheet (.xlsx / .xls)
                   </button>
                   <button
                     type="button"
@@ -344,6 +352,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                   >
                     <Link2 size={14} /> Import from Google Sheets (Link)
                   </button>
+                  <div style={{ borderTop: '1px solid #EAE4D9', margin: '2px 0' }} />
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -351,7 +360,7 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                     disabled={exportingSheet}
                     onClick={() => { setSheetsMenuOpen(false); downloadSheetFile('xlsx'); }}
                   >
-                    <Download size={14} /> {exportingSheet ? 'Downloading...' : 'Download as Excel (.xlsx)'}
+                    <Download size={14} /> {exportingSheet ? 'Downloading...' : 'Download Data in Excel (.xlsx)'}
                   </button>
                   <button
                     type="button"
@@ -373,13 +382,6 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => { setPickedFile(null); setSheetModalTab('file'); setShowSheetModal(true); }}
-            >
-              <Upload size={14} /> Import
-            </button>
             <button className="btn btn-bronze btn-sm" onClick={() => setShowAdd(!showAdd)}><UserPlus size={14} /> Add Lead</button>
           </div>
         }
