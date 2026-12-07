@@ -8,6 +8,7 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [editingBoq, setEditingBoq] = useState(null);
+  const [editingBom, setEditingBom] = useState(null);
 
   const activeEst = selectedEstimate || estimates[0] || null;
   const isStaff = user?.role !== 'CUSTOMER';
@@ -22,6 +23,7 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
       });
       setSelectedEstimate(est);
       setEditingBoq(null);
+      setEditingBom(null);
       notify(`Generated ${packageType} BOQ & BOM (${formatINR(est.total)} incl. GST)`);
       if (onRefresh) onRefresh();
     } catch (err) {
@@ -31,17 +33,32 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
     }
   };
 
-  const saveEditedBoq = async () => {
-    if (!activeEst || !editingBoq) return;
+  const enterEditMode = () => {
+    if (!activeEst) return;
+    if (!editingBoq) setEditingBoq(JSON.parse(JSON.stringify(activeEst.boq || [])));
+    if (!editingBom) setEditingBom(JSON.parse(JSON.stringify(activeEst.bom || [])));
+  };
+
+  const cancelEditMode = () => {
+    setEditingBoq(null);
+    setEditingBom(null);
+  };
+
+  const saveAdjustments = async () => {
+    if (!activeEst || (!editingBoq && !editingBom)) return;
     setBusy(true);
     try {
       const updated = await api(`/api/estimates/${activeEst.id}`, {
         method: 'PUT',
-        body: JSON.stringify({ boq: editingBoq })
+        body: JSON.stringify({
+          ...(editingBoq ? { boq: editingBoq } : {}),
+          ...(editingBom ? { bom: editingBom } : {})
+        })
       });
       setSelectedEstimate(updated);
       setEditingBoq(null);
-      notify('BOQ rates and quantities updated in database.');
+      setEditingBom(null);
+      notify('BOQ & BOM adjustments saved to database.');
       if (onRefresh) onRefresh();
     } catch (err) {
       notify(err.message, 'error');
@@ -123,11 +140,12 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
       r.category?.toLowerCase().includes(search.toLowerCase())
   );
 
-  const bomRows = (activeEst?.bom || []).filter(
+  const bomRows = (editingBom || activeEst?.bom || []).filter(
     (r) =>
       !search ||
       r.item?.toLowerCase().includes(search.toLowerCase()) ||
       r.category?.toLowerCase().includes(search.toLowerCase()) ||
+      r.room?.toLowerCase().includes(search.toLowerCase()) ||
       r.sku?.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -236,15 +254,20 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              {isStaff && viewTab === 'BOQ' && !editingBoq && (
-                <button className="btn btn-secondary btn-sm" onClick={() => setEditingBoq(JSON.parse(JSON.stringify(activeEst.boq)))}>
+              {isStaff && (viewTab === 'BOQ' || viewTab === 'BOM') && !editingBoq && !editingBom && (
+                <button className="btn btn-secondary btn-sm" onClick={enterEditMode}>
                   Edit Rates / Qty
                 </button>
               )}
-              {editingBoq && (
-                <button className="btn btn-primary btn-sm" onClick={saveEditedBoq} disabled={busy}>
-                  <Save size={13} /> Save Adjustments
-                </button>
+              {(editingBoq || editingBom) && (
+                <>
+                  <button className="btn btn-primary btn-sm" onClick={saveAdjustments} disabled={busy}>
+                    <Save size={13} /> Save Adjustments
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={cancelEditMode} disabled={busy}>
+                    Cancel
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -284,9 +307,11 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
                             value={row.quantity}
                             onChange={(e) => {
                               const next = [...editingBoq];
-                              const q = Number(e.target.value);
-                              next[idx].quantity = q;
-                              next[idx].amount = Math.round(q * (Number(next[idx].matRate) + Number(next[idx].labRate)));
+                              const targetIdx = next.findIndex((x) => (x.sno ? x.sno === row.sno : x.description === row.description));
+                              if (targetIdx === -1) return;
+                              const q = Math.max(0, Number(e.target.value));
+                              next[targetIdx].quantity = q;
+                              next[targetIdx].amount = Math.round(q * (Number(next[targetIdx].matRate) + Number(next[targetIdx].labRate)));
                               setEditingBoq(next);
                             }}
                           />
@@ -304,9 +329,11 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
                             value={row.matRate}
                             onChange={(e) => {
                               const next = [...editingBoq];
-                              const mr = Number(e.target.value);
-                              next[idx].matRate = mr;
-                              next[idx].amount = Math.round(Number(next[idx].quantity) * (mr + Number(next[idx].labRate)));
+                              const targetIdx = next.findIndex((x) => (x.sno ? x.sno === row.sno : x.description === row.description));
+                              if (targetIdx === -1) return;
+                              const mr = Math.max(0, Number(e.target.value));
+                              next[targetIdx].matRate = mr;
+                              next[targetIdx].amount = Math.round(Number(next[targetIdx].quantity) * (mr + Number(next[targetIdx].labRate)));
                               setEditingBoq(next);
                             }}
                           />
@@ -351,10 +378,81 @@ export default function BoqBomPage({ project, estimates = [], user, api, onRefre
                       </td>
                       <td><span className="badge badge-bronze">{m.category}</span></td>
                       <td>{m.room}</td>
-                      <td className="num">{m.baseQty}</td>
-                      <td className="num">{m.wastagePct}%</td>
+                      <td className="num">
+                        {editingBom ? (
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            className="form-input"
+                            style={{ width: 72, padding: '4px 6px' }}
+                            value={m.baseQty}
+                            onChange={(e) => {
+                              const next = [...editingBom];
+                              const targetIdx = next.findIndex((x) => (x.sno ? x.sno === m.sno : x.sku === m.sku));
+                              if (targetIdx === -1) return;
+                              const bq = Math.max(0, Number(e.target.value));
+                              const wp = Number(next[targetIdx].wastagePct || 0);
+                              const tq = Math.round(bq * (1 + wp / 100));
+                              next[targetIdx].baseQty = bq;
+                              next[targetIdx].totalQty = tq;
+                              next[targetIdx].totalCost = Math.round(tq * Number(next[targetIdx].unitCost || 0));
+                              setEditingBom(next);
+                            }}
+                          />
+                        ) : (
+                          m.baseQty
+                        )}
+                      </td>
+                      <td className="num">
+                        {editingBom ? (
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            className="form-input"
+                            style={{ width: 64, padding: '4px 6px' }}
+                            value={m.wastagePct}
+                            onChange={(e) => {
+                              const next = [...editingBom];
+                              const targetIdx = next.findIndex((x) => (x.sno ? x.sno === m.sno : x.sku === m.sku));
+                              if (targetIdx === -1) return;
+                              const wp = Math.max(0, Number(e.target.value));
+                              const tq = Math.round(Number(next[targetIdx].baseQty || 0) * (1 + wp / 100));
+                              next[targetIdx].wastagePct = wp;
+                              next[targetIdx].totalQty = tq;
+                              next[targetIdx].totalCost = Math.round(tq * Number(next[targetIdx].unitCost || 0));
+                              setEditingBom(next);
+                            }}
+                          />
+                        ) : (
+                          `${m.wastagePct}%`
+                        )}
+                      </td>
                       <td className="num"><strong>{m.totalQty} {m.unit}</strong></td>
-                      <td className="num">{formatINR(m.unitCost)}</td>
+                      <td className="num">
+                        {editingBom ? (
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            className="form-input"
+                            style={{ width: 82, padding: '4px 6px' }}
+                            value={m.unitCost}
+                            onChange={(e) => {
+                              const next = [...editingBom];
+                              const targetIdx = next.findIndex((x) => (x.sno ? x.sno === m.sno : x.sku === m.sku));
+                              if (targetIdx === -1) return;
+                              const uc = Math.max(0, Number(e.target.value));
+                              next[targetIdx].unitCost = uc;
+                              next[targetIdx].totalCost = Math.round(Number(next[targetIdx].totalQty || 0) * uc);
+                              setEditingBom(next);
+                            }}
+                          />
+                        ) : (
+                          formatINR(m.unitCost)
+                        )}
+                      </td>
                       <td className="num"><strong>{formatINR(m.totalCost)}</strong></td>
                     </tr>
                   ))}
