@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   UserPlus, Phone, Mail, MapPin, Calendar, ClipboardCheck, CheckCircle2,
-  AlertTriangle, MessageSquare, ArrowRight, Plus, Clock, Building2, Filter, Share2
+  AlertTriangle, MessageSquare, ArrowRight, Plus, Clock, Building2, Filter,
+  FileSpreadsheet, Upload, ChevronDown, Download, Link2, Share2
 } from 'lucide-react';
 import { PageHeader, StatCard, StatusBadge, formatINR } from '../components/UI';
 import MetaImportModal from '../components/MetaImportModal';
+import SheetImportModal from '../components/SheetImportModal';
 
 const CRM_STAGES = [
   'NEW',
@@ -27,7 +29,13 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
   const [filterPriority, setFilterPriority] = useState('ALL');
   const [showAdd, setShowAdd] = useState(false);
   const [showMetaModal, setShowMetaModal] = useState(false);
+  const [showSheetModal, setShowSheetModal] = useState(false);
+  const [sheetModalTab, setSheetModalTab] = useState('file');
+  const [pickedFile, setPickedFile] = useState(null);
+  const [sheetsMenuOpen, setSheetsMenuOpen] = useState(false);
+  const [exportingSheet, setExportingSheet] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const laptopFileRef = useRef(null);
   const [dupLeadModal, setDupLeadModal] = useState(null);
   const [editLeadModal, setEditLeadModal] = useState(null);
   const [dragLeadId, setDragLeadId] = useState(null);
@@ -55,7 +63,54 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
     }
   };
 
+  const handleDirectLaptopPick = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPickedFile({ fileName: file.name, fileBase64: String(reader.result || '') });
+      setSheetModalTab('file');
+      setShowSheetModal(true);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   useEffect(() => { loadLeads(); }, []);
+
+  const downloadSheetFile = async (format = 'xlsx') => {
+    if (exportingSheet) return;
+    setExportingSheet(true);
+    try {
+      const token = localStorage.getItem('token');
+      const base = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:4000' : '');
+      const qs = new URLSearchParams({
+        format,
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(filterPriority !== 'ALL' ? { priority: filterPriority } : {})
+      });
+      const res = await fetch(`${base}/api/crm/leads/export/excel?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || 'Export failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.download = `DezineStreet_CRM_Leads_${stamp}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify(`CRM leads exported as ${format.toUpperCase()} sheet.`);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setExportingSheet(false);
+    }
+  };
 
   const openLeadDrawer = async (lead) => {
     setActiveLead(lead);
@@ -238,10 +293,93 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
         title="CRM & Lead Pipeline"
         subtitle="Full-lifecycle lead capture, duplicate protection, follow-up logs, site visits & customer conversion."
         actions={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              ref={laptopFileRef}
+              type="file"
+              accept=".xlsx,.xls,.csv,.tsv,.txt,.json,*"
+              style={{ display: 'none' }}
+              onChange={handleDirectLaptopPick}
+            />
             <button className={`btn btn-sm ${view === 'kanban' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setView('kanban')}>Kanban Pipeline</button>
             <button className={`btn btn-sm ${view === 'table' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setView('table')}>Table View</button>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowMetaModal(true)}><Share2 size={14} /> Import from Meta</button>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setSheetsMenuOpen((o) => !o)}
+              >
+                <FileSpreadsheet size={14} /> Excel Sheets <ChevronDown size={13} />
+              </button>
+              {sheetsMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    right: 0,
+                    minWidth: 260,
+                    background: '#FFFFFF',
+                    border: '1px solid #DFD9CE',
+                    borderRadius: 10,
+                    boxShadow: '0 12px 28px rgba(18,18,16,0.16)',
+                    padding: 6,
+                    zIndex: 900,
+                    display: 'grid',
+                    gap: 4
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => { setSheetsMenuOpen(false); laptopFileRef.current?.click(); }}
+                  >
+                    <Upload size={14} /> Import File from Laptop (Any File)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => { setSheetsMenuOpen(false); setPickedFile(null); setSheetModalTab('google'); setShowSheetModal(true); }}
+                  >
+                    <Link2 size={14} /> Import from Google Sheets (Link)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    disabled={exportingSheet}
+                    onClick={() => { setSheetsMenuOpen(false); downloadSheetFile('xlsx'); }}
+                  >
+                    <Download size={14} /> {exportingSheet ? 'Downloading...' : 'Download as Excel (.xlsx)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    disabled={exportingSheet}
+                    onClick={() => { setSheetsMenuOpen(false); downloadSheetFile('csv'); }}
+                  >
+                    <FileSpreadsheet size={14} /> Download for Google Sheets (.csv)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'flex-start', width: '100%' }}
+                    onClick={() => { setSheetsMenuOpen(false); setShowMetaModal(true); }}
+                  >
+                    <Share2 size={14} /> Import from Meta Lead Ads
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setPickedFile(null); setSheetModalTab('file'); setShowSheetModal(true); }}
+            >
+              <Upload size={14} /> Import
+            </button>
             <button className="btn btn-bronze btn-sm" onClick={() => setShowAdd(!showAdd)}><UserPlus size={14} /> Add Lead</button>
           </div>
         }
@@ -487,6 +625,23 @@ export function LeadsCrmPage({ api, notify, onRefresh }) {
       )}
 
       {/* Duplicate Lead Warning Modal */}
+      {showSheetModal && (
+        <SheetImportModal
+          api={api}
+          notify={notify}
+          initialTab={sheetModalTab}
+          initialFile={pickedFile}
+          onClose={() => { setShowSheetModal(false); setPickedFile(null); }}
+          onDownloadExcel={() => downloadSheetFile('xlsx')}
+          onDownloadCsv={() => downloadSheetFile('csv')}
+          onOpenMeta={() => setShowMetaModal(true)}
+          onImported={async () => {
+            await loadLeads();
+            if (onRefresh) onRefresh();
+          }}
+        />
+      )}
+
       {showMetaModal && (
         <MetaImportModal
           api={api}

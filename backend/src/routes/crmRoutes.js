@@ -4,6 +4,17 @@ import { auth, requirePermission, recordAudit } from '../middleware/auth.js';
 import { prisma, STAFF_ROLES, CRM_ROLES, makeDocNumber } from '../utils/roles.js';
 import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from '../utils/normalize.js';
 import { buildLeadScopeWhere, buildProjectScopeWhere } from '../services/rbacService.js';
+import {
+  SHEET_HEADER_ALIASES,
+  parseCsvText,
+  parseExcelBuffer,
+  parseAnySheetBuffer,
+  resolveGoogleSheetExportUrl,
+  mapSheetRowToLead,
+  buildLeadsExcelWorkbook,
+  buildLeadsCsvString,
+  buildBlankLeadImportTemplate
+} from '../services/crmSheetService.js';
 
 const router = express.Router();
 
@@ -81,6 +92,262 @@ router.get('/leads', auth(), requirePermission('leads', 'VIEW'), async (req, res
   }
 
   res.json(enriched);
+});
+
+// ── EXCEL & GOOGLE SHEETS EXPORT / IMPORT ──────────────────────────────────────
+router.get('/leads/export/excel', auth(), requirePermission('leads', 'VIEW'), async (req, res) => {
+  const { stage, source, priority, search, format = 'xlsx' } = req.query;
+  const scopeWhere = buildLeadScopeWhere(req.user, req.authScope);
+  let leads = await prisma.lead.findMany({
+    where: {
+      ...scopeWhere,
+      ...(stage && stage !== 'ALL' ? { stage: String(stage) } : {}),
+      ...(source && source !== 'ALL' ? { source: String(source) } : {}),
+      ...(priority && priority !== 'ALL' ? { priority: String(priority) } : {})
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+
+  if (search) {
+    const q = normalizeText(search);
+    const qDigits = String(search).replace(/\D/g, '');
+    leads = leads.filter(
+      (l) =>
+        normalizeText(l.name).includes(q) ||
+        normalizeEmail(l.email).includes(q) ||
+        normalizeText(l.city).includes(q) ||
+        normalizeText(l.stage).includes(q) ||
+        normalizeText(l.propertyType).includes(q) ||
+        (l.phone || '').toLowerCase().includes(q) ||
+        (qDigits.length >= 3 && (l.normalizedPhone || normalizePhone(l.phone)).includes(qDigits))
+    );
+  }
+
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (String(format).toLowerCase() === 'csv') {
+    const csv = buildLeadsCsvString(leads);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="DezineStreet_CRM_Leads_${stamp}.csv"`);
+    await recordAudit(req.user.id, 'LEADS_EXPORTED_CSV', 'Lead', null, `Exported ${leads.length} lead(s) to CSV`);
+    return res.send(csv);
+  }
+
+  const buffer = await buildLeadsExcelWorkbook(leads);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="DezineStreet_CRM_Leads_${stamp}.xlsx"`);
+  await recordAudit(req.user.id, 'LEADS_EXPORTED_EXCEL', 'Lead', null, `Exported ${leads.length} lead(s) to Excel`);
+  return res.send(Buffer.from(buffer));
+});
+
+router.get('/leads/import-template', auth(), requirePermission('leads', 'CREATE'), async (_req, res) => {
+  const buffer = await buildBlankLeadImportTemplate();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="DezineStreet_Lead_Import_Template.xlsx"');
+  return res.send(Buffer.from(buffer));
+});
+
+router.post('/leads/import-sheet/preview', auth(), requirePermission('leads', 'CREATE'), async (req, res) => {
+  const { fileBase64, fileName = 'upload.xlsx', googleSheetUrl, customMappings = {} } = req.body || {};
+  let parsedData;
+  let sourceLabel = 'Excel Sheet';
+
+  try {
+    if (googleSheetUrl) {
+      sourceLabel = 'Google Sheets';
+      const { xlsxUrl } = resolveGoogleSheetExportUrl(googleSheetUrl);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const response = await fetch(xlsxUrl, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!response.ok) {
+        return res.status(400).json({
+          message: `Unable to fetch Google Sheet (${response.status}). Make sure sharing is set to "Anyone with the link can view".`
+        });
+      }
+      const arrBuf = await response.arrayBuffer();
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('text/csv')) {
+        parsedData = parseCsvText(Buffer.from(arrBuf).toString('utf8'));
+      } else {
+        parsedData = await parseExcelBuffer(Buffer.from(arrBuf));
+      }
+    } else if (fileBase64) {
+      const cleanBase64 = String(fileBase64).includes(',') ? String(fileBase64).split(',').pop() : String(fileBase64);
+      const buf = Buffer.from(cleanBase64, 'base64');
+      const lowerName = String(fileName).toLowerCase();
+      sourceLabel = lowerName.endsWith('.csv')
+        ? 'CSV / Google Sheets'
+        : lowerName.endsWith('.json')
+          ? 'JSON Import'
+          : 'Excel Sheet';
+      parsedData = await parseAnySheetBuffer(buf, fileName);
+    } else {
+      return res.status(400).json({ message: 'Provide an Excel/CSV file or a Google Sheets URL.' });
+    }
+  } catch (err) {
+    return res.status(400).json({ message: err.message || 'Could not parse spreadsheet.' });
+  }
+
+  // Skip Excel formula summary TOTALS rows if the user re-imports an exported workbook
+  const validRawRows = parsedData.rawRows.filter((r) => {
+    const firstVal = String(Object.values(r)[0] || '').trim().toUpperCase();
+    return firstVal !== 'TOTALS';
+  });
+
+  const existingLeads = await prisma.lead.findMany({
+    where: { companyId: req.user.companyId || 'default' },
+    select: { id: true, name: true, email: true, phone: true, normalizedPhone: true, stage: true }
+  });
+
+  const byEmail = new Map();
+  const byPhone = new Map();
+  for (const ex of existingLeads) {
+    const em = normalizeEmail(ex.email);
+    const ph = ex.normalizedPhone || normalizePhone(ex.phone);
+    if (em) byEmail.set(em, ex);
+    if (ph && ph.length >= 7) byPhone.set(ph, ex);
+  }
+
+  const previewRows = validRawRows.map((raw, idx) => {
+    const mapped = mapSheetRowToLead(raw, customMappings, req.user.name);
+    if (!mapped.source || mapped.source === 'Excel Sheet') {
+      mapped.source = sourceLabel;
+    }
+    const match = (mapped.email && byEmail.get(mapped.email)) ||
+      (mapped.normalizedPhone && mapped.normalizedPhone.length >= 7 && byPhone.get(mapped.normalizedPhone)) ||
+      null;
+    return {
+      rowIndex: idx + 1,
+      ...mapped,
+      isValid: Boolean(mapped.name && mapped.email && mapped.email.includes('@')),
+      duplicateMatch: match,
+      defaultAction: match ? 'SKIP' : 'CREATE_NEW'
+    };
+  });
+
+  res.json({
+    fileName: googleSheetUrl ? 'Google Sheet' : fileName,
+    sheetName: parsedData.sheetName,
+    headers: parsedData.headers,
+    headerAliases: SHEET_HEADER_ALIASES,
+    totalRows: previewRows.length,
+    rows: previewRows
+  });
+});
+
+router.post('/leads/import-sheet/commit', auth(), requirePermission('leads', 'CREATE'), async (req, res) => {
+  const schema = z.object({
+    leads: z.array(z.object({
+      name: z.string().optional().default(''),
+      email: z.string().optional().default(''),
+      phone: z.string().optional().nullable(),
+      city: z.string().optional().nullable(),
+      propertyType: z.string().optional().nullable(),
+      areaSqft: z.coerce.number().nonnegative().optional().default(0),
+      budget: z.coerce.number().nonnegative().optional().default(0),
+      source: z.string().optional().default('Excel Sheet'),
+      sourcePlatform: z.string().optional().nullable(),
+      campaign: z.string().optional().nullable(),
+      priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional().default('MEDIUM'),
+      stage: z.enum(LEAD_STAGES).optional().default('NEW'),
+      assignedTo: z.string().optional().nullable(),
+      followUpDate: z.string().optional().nullable(),
+      notes: z.string().optional().nullable(),
+      action: z.enum(['SKIP', 'CREATE_NEW', 'UPDATE_EXISTING']).optional().default('CREATE_NEW'),
+      existingLeadId: z.string().optional().nullable()
+    })).min(1)
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid import payload', issues: parsed.error.issues });
+
+  let importedCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+  const failedRows = [];
+
+  for (let i = 0; i < parsed.data.leads.length; i++) {
+    const row = parsed.data.leads[i];
+    if (row.action === 'SKIP') {
+      skippedCount += 1;
+      continue;
+    }
+    const emailNorm = normalizeEmail(row.email);
+    const phoneNorm = normalizePhone(row.phone);
+    if (!row.name.trim() || !emailNorm || !emailNorm.includes('@')) {
+      failedCount += 1;
+      failedRows.push({ row: i + 1, name: row.name, email: row.email, error: 'Missing required Full Name or valid Email' });
+      continue;
+    }
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        if (row.action === 'UPDATE_EXISTING' && row.existingLeadId) {
+          await tx.lead.update({
+            where: { id: row.existingLeadId },
+            data: {
+              name: row.name.trim(),
+              phone: row.phone || undefined,
+              normalizedPhone: phoneNorm || undefined,
+              city: row.city || undefined,
+              propertyType: row.propertyType || undefined,
+              areaSqft: row.areaSqft || undefined,
+              budget: row.budget || undefined,
+              source: row.source || 'Excel Sheet',
+              notes: row.notes || undefined,
+              importStatus: 'UPDATED',
+              importedAt: new Date()
+            }
+          });
+          updatedCount += 1;
+          return;
+        }
+
+        await tx.lead.create({
+          data: {
+            name: row.name.trim(),
+            email: emailNorm,
+            phone: row.phone?.trim() || null,
+            normalizedPhone: phoneNorm || null,
+            city: row.city || 'Bengaluru',
+            propertyType: row.propertyType || 'Apartment',
+            areaSqft: row.areaSqft || 0,
+            budget: row.budget || 0,
+            source: row.source || 'Excel Sheet',
+            sourcePlatform: row.sourcePlatform || null,
+            campaign: row.campaign || null,
+            priority: row.priority || 'MEDIUM',
+            stage: row.stage || 'NEW',
+            assignedTo: row.assignedTo || req.user.name,
+            assignedUserId: req.user.id,
+            createdById: req.user.id,
+            companyId: req.user.companyId || 'default',
+            followUpDate: row.followUpDate || null,
+            notes: row.notes || null,
+            importStatus: 'IMPORTED',
+            importedAt: new Date(),
+            statusUpdatedAt: new Date(),
+            statusUpdatedBy: req.user.name
+          }
+        });
+        importedCount += 1;
+      });
+    } catch (err) {
+      failedCount += 1;
+      failedRows.push({ row: i + 1, name: row.name, email: row.email, error: err.message });
+    }
+  }
+
+  await recordAudit(
+    req.user.id,
+    'CRM_SHEET_IMPORTED',
+    'Lead',
+    null,
+    `Imported ${importedCount}, updated ${updatedCount}, skipped ${skippedCount}, failed ${failedCount}`
+  );
+
+  res.status(201).json({ importedCount, updatedCount, skippedCount, failedCount, failedRows });
 });
 
 router.post('/leads', auth(), requirePermission('leads', 'CREATE'), async (req, res) => {
