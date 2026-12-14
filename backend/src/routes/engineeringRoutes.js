@@ -63,8 +63,10 @@ router.get('/projects/:id/components', auth(), async (req, res) => {
   res.json(components);
 });
 
-router.post('/projects/:id/components/sync', auth(['SUPER_ADMIN', 'ADMIN', 'DESIGNER', 'ESTIMATOR', 'PROJECT_MANAGER']), async (req, res) => {
-  const project = await prisma.project.findUnique({ where: { id: req.params.id }, include: { rooms: true } });
+router.post('/projects/:id/components/sync', auth(), async (req, res) => {
+  const acc = await accessibleProject(req.params.id, req.user);
+  if (!acc) return res.status(404).json({ message: 'Project not found' });
+  const project = await prisma.project.findUnique({ where: { id: acc.id }, include: { rooms: true } });
   if (!project) return res.status(404).json({ message: 'Project not found' });
 
   const items = Array.isArray(req.body.items) ? req.body.items : [];
@@ -102,7 +104,7 @@ router.post('/projects/:id/components/sync', auth(['SUPER_ADMIN', 'ADMIN', 'DESI
           finishName: it.finishName || mat?.finish || 'Matte',
           posX: Number(it.xFt || 0),
           posY: Number(it.yFt || 0),
-          rotationDeg: Number(it.rot || 0)
+          rotationDeg: Number(it.rotY ?? it.rot ?? 0)
         }
       });
 
@@ -208,7 +210,7 @@ router.post('/projects/:id/calculate-quantities', auth(), async (req, res) => {
 router.get('/projects/:id/bom', auth(), async (req, res) => {
   const acc = await accessibleProject(req.params.id, req.user);
   if (!acc) return res.status(404).json({ message: 'Project not found' });
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
   const items = await prisma.bOMItem.findMany({
     where: { projectId: acc.id },
     orderBy: [{ revision: 'desc' }, { roomName: 'asc' }, { componentName: 'asc' }]

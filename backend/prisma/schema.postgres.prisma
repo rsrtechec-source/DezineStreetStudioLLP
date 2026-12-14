@@ -664,21 +664,46 @@ model PurchaseOrder {
 }
 
 model Invoice {
-  id             String    @id @default(cuid())
-  invoiceNumber  String    @unique @default(cuid())
-  projectId      String
-  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  milestone      String
-  invoiceType    String    @default("TAX_INVOICE") // PROFORMA, TAX_INVOICE
-  baseAmount     Float
-  gstAmount      Float
-  totalAmount    Float
-  status         String    @default("DUE") // UPCOMING, DUE, PAID, OVERDUE
-  dueDate        String?
-  paidAt         DateTime?
-  paymentMode    String?
-  transactionRef String?
-  createdAt      DateTime  @default(now())
+  id              String               @id @default(cuid())
+  invoiceNumber   String               @unique @default(cuid())
+  projectId       String
+  project         Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestone       String
+  invoiceType     String               @default("TAX_INVOICE") // PROFORMA, TAX_INVOICE
+  baseAmount      Float
+  gstAmount       Float
+  totalAmount     Float
+  currency        String               @default("INR")
+  razorpayOrderId String?
+  status          String               @default("DUE") // UPCOMING, DUE, PAID, OVERDUE
+  dueDate         String?
+  paidAt          DateTime?
+  paymentMode     String?
+  transactionRef  String?
+  transactions    PaymentTransaction[]
+  createdAt       DateTime             @default(now())
+
+  @@index([projectId, status])
+}
+
+model PaymentTransaction {
+  id                String   @id @default(cuid())
+  invoiceId         String
+  invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  projectId         String
+  userId            String?
+  gateway           String   @default("RAZORPAY")
+  gatewayOrderId    String
+  gatewayPaymentId  String   @unique
+  signatureVerified Boolean  @default(false)
+  amount            Float
+  currency          String   @default("INR")
+  status            String   @default("CAPTURED")
+  rawMetaJson       Json?
+  createdAt         DateTime @default(now())
+
+  @@index([invoiceId])
+  @@index([projectId])
 }
 
 model Expense {
@@ -695,16 +720,19 @@ model Expense {
 }
 
 model Document {
-  id           String   @id @default(cuid())
-  projectId    String
-  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title        String
-  category     String   @default("Floor Plan") // Floor Plan, Property Photo, 3D Render, BOQ, Proposal, Invoice, Contract
-  fileType     String   @default("IMAGE")
-  fileUrl      String
-  version      Int      @default(1)
-  uploadedBy   String?
-  createdAt    DateTime @default(now())
+  id             String   @id @default(cuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title          String
+  category       String   @default("Floor Plan") // Floor Plan, Property Photo, 3D Render, BOQ, Proposal, Invoice, Contract
+  fileType       String   @default("IMAGE")
+  fileUrl        String
+  storedFileName String?
+  mimeType       String?
+  sizeBytes      Int?
+  version        Int      @default(1)
+  uploadedBy     String?
+  createdAt      DateTime @default(now())
 }
 
 model SupportTicket {

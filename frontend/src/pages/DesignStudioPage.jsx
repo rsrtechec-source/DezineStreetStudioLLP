@@ -1,101 +1,261 @@
-import React, { useState, useEffect } from 'react';
-import { Compass, Box, Layers, Calculator, FileSpreadsheet, Save, Plus, Copy, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Compass, Box, Layers, Calculator, FileSpreadsheet, Save, Plus, Copy, Trash2,
+  RotateCw, AlertCircle, CheckCircle2, Palette, Sliders, Home
+} from 'lucide-react';
 import TwoDStudio from '../components/TwoDStudio';
 import ThreeCanvas from '../components/ThreeCanvas';
 import { PageHeader, formatINR } from '../components/UI';
 
 const FURNITURE_PRESETS = [
-  { type: 'wardrobe', name: 'Sliding Wardrobe', category: 'Carpentry', wFt: 7.0, dFt: 2.0, hFt: 7.5, color: '#8D714D', textureType: 'wood' },
-  { type: 'kitchen', name: 'Modular Kitchen Run', category: 'Carpentry', wFt: 9.0, dFt: 2.2, hFt: 3.0, color: '#6E7763', textureType: 'laminate' },
-  { type: 'sofa', name: 'Boucle 3-Seater Sofa', category: 'Furniture', wFt: 7.0, dFt: 3.0, hFt: 2.8, color: '#89917D', textureType: 'fabric' },
-  { type: 'bed', name: 'King Size Bed', category: 'Furniture', wFt: 6.5, dFt: 7.0, hFt: 3.2, color: '#585751', textureType: 'wood' },
-  { type: 'tv', name: 'Fluted Media Console', category: 'Carpentry', wFt: 7.5, dFt: 1.5, hFt: 1.8, color: '#242321', textureType: 'wood' },
-  { type: 'table', name: 'Travertine Coffee Table', category: 'Furniture', wFt: 4.0, dFt: 2.2, hFt: 1.4, color: '#D6CEC0', textureType: 'marble' },
-  { type: 'light', name: 'Architectural Floor Lamp', category: 'Lighting', wFt: 1.4, dFt: 1.4, hFt: 6.0, color: '#D9A74A', textureType: 'metal' }
+  { type: 'wardrobe', name: 'Sliding Wardrobe', category: 'Carpentry', wFt: 7.0, dFt: 2.0, hFt: 7.5, color: '#8D714D', accentColor: '#D4A76A', textureType: 'wood', accentTextureType: 'metal' },
+  { type: 'kitchen', name: 'Modular Kitchen', category: 'Carpentry', wFt: 9.0, dFt: 2.2, hFt: 3.0, color: '#6E7763', accentColor: '#EFECE6', textureType: 'laminate', accentTextureType: 'quartz' },
+  { type: 'sofa', name: 'Sofa', category: 'Furniture', wFt: 7.0, dFt: 3.0, hFt: 2.8, color: '#89917D', accentColor: '#242321', textureType: 'fabric', accentTextureType: 'wood' },
+  { type: 'bed', name: 'Bed', category: 'Furniture', wFt: 6.5, dFt: 7.0, hFt: 3.2, color: '#585751', accentColor: '#242321', textureType: 'fabric', accentTextureType: 'wood' },
+  { type: 'tv', name: 'Media Console', category: 'Carpentry', wFt: 7.5, dFt: 1.5, hFt: 1.8, color: '#242321', accentColor: '#D4A76A', textureType: 'wood', accentTextureType: 'metal' },
+  { type: 'table', name: 'Coffee Table', category: 'Furniture', wFt: 4.0, dFt: 2.2, hFt: 1.4, color: '#D6CEC0', accentColor: '#D4A76A', textureType: 'marble', accentTextureType: 'metal' },
+  { type: 'light', name: 'Floor Lamp', category: 'Lighting', wFt: 1.4, dFt: 1.4, hFt: 6.0, color: '#F3D299', accentColor: '#D4A76A', textureType: 'fabric', accentTextureType: 'metal' }
 ];
+
+const TEXTURE_ROTATION_ANGLES = [0, 45, 90, 180, 270, 360];
+
+function makeUniqueId() {
+  return `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function normalizeItem(it) {
+  return {
+    ...it,
+    xFt: Number(it.xFt ?? 2),
+    yFt: Number(it.yFt ?? 2),
+    wFt: Number(it.wFt ?? 4),
+    dFt: Number(it.dFt ?? 2),
+    hFt: Number(it.hFt ?? 3),
+    rot: Number(it.rotY ?? it.rot ?? 0),
+    rotX: Number(it.rotX ?? 0),
+    rotY: Number(it.rotY ?? it.rot ?? 0),
+    rotZ: Number(it.rotZ ?? 0),
+    textureType: it.textureType || 'wood',
+    textureRotation: Number(it.textureRotation ?? 0),
+    textureScale: Number(it.textureScale ?? 1),
+    roughness: it.roughness ?? 0.55,
+    metalness: it.metalness ?? 0.05,
+    bumpStrength: it.bumpStrength ?? 0.25,
+    normalMap: Boolean(it.normalMap),
+    opacity: it.opacity ?? 1,
+    thicknessMm: Number(it.thicknessMm ?? 18)
+  };
+}
+
+function normalizeLayout(raw, room) {
+  return {
+    ...(raw || {}),
+    roomId: raw?.roomId || room?.id || null,
+    roomName: raw?.roomName || room?.name || 'Living Lounge',
+    roomLengthFt: Number(raw?.roomLengthFt || room?.lengthFt || 18),
+    roomWidthFt: Number(raw?.roomWidthFt || room?.widthFt || 14),
+    wallHeightFt: Number(raw?.wallHeightFt || raw?.roomHeightFt || room?.heightFt || 10),
+    wallColor: raw?.wallColor || room?.wallColor || '#F7F5F0',
+    wallTexture: raw?.wallTexture || 'paint',
+    wallTextureRotation: Number(raw?.wallTextureRotation || 0),
+    floorColor: raw?.floorColor || room?.floorColor || '#C89D66',
+    floorTexture: raw?.floorTexture || 'tile',
+    floorTextureRotation: Number(raw?.floorTextureRotation || 0),
+    floorTextureScale: Number(raw?.floorTextureScale || 1),
+    items: Array.isArray(raw?.items)
+      ? raw.items.map(normalizeItem)
+      : [
+          normalizeItem({ id: 'obj-1', type: 'sofa', name: 'Sofa', category: 'Furniture', xFt: 5.0, yFt: 8.5, wFt: 7.0, dFt: 3.0, hFt: 2.8, rotY: 0, color: '#89917D', textureType: 'fabric' }),
+          normalizeItem({ id: 'obj-2', type: 'wardrobe', name: 'Sliding Wardrobe', category: 'Carpentry', xFt: 0.5, yFt: 1.5, wFt: 7.0, dFt: 2.0, hFt: 7.5, rotY: 0, color: '#8D714D', textureType: 'wood' })
+        ]
+  };
+}
 
 export default function DesignStudioPage({ activeProject, initialMode = '2D', api, notify, onNavigate }) {
   const [mode, setMode] = useState(initialMode);
   const [fullProj, setFullProj] = useState(activeProject);
+  const [activeRoomId, setActiveRoomId] = useState(null);
   const [liveLayout, setLiveLayout] = useState(null);
   const [materials, setMaterials] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
+  const [activeSurface, setActiveSurface] = useState('primary'); // primary | accent
   const [qtyPreview, setQtyPreview] = useState(null);
+
   const [busyExport, setBusyExport] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [lastSavedAt, setLastSavedAt] = useState('');
+
+  // Create New Room form state
+  const [showNewRoomForm, setShowNewRoomForm] = useState(false);
+  const [newRoomName, setNewRoomName] = useState('');
+  const [newRoomL, setNewRoomL] = useState(20);
+  const [newRoomW, setNewRoomW] = useState(15);
+  const [newRoomH, setNewRoomH] = useState(11);
 
   useEffect(() => { setMode(initialMode); }, [initialMode]);
 
-  const loadStudio = async () => {
-    if (!activeProject?.id) return;
+  const recalculate = useCallback(async (layout, projectId) => {
+    const pid = projectId || fullProj?.id;
+    if (!pid || !api) return;
+    try {
+      const q = await api(`/api/projects/${pid}/calculate-quantities`, {
+        method: 'POST',
+        body: JSON.stringify({ items: layout?.items || [] })
+      });
+      setQtyPreview(q);
+    } catch (err) {
+      setLoadError((prev) => prev || `Quantity preview warning: ${err.message}`);
+    }
+  }, [api, fullProj?.id]);
+
+  const loadStudio = useCallback(async (preferredRoomId = null) => {
+    if (!activeProject?.id || !api) return;
+    setLoadError('');
     try {
       const [proj, mats] = await Promise.all([
         api(`/api/projects/${activeProject.id}`),
         api('/api/materials')
       ]);
       setFullProj(proj);
-      setMaterials(mats || []);
-      const layout = proj.designs?.[0]?.canvasData || {
-        roomLengthFt: proj.rooms?.[0]?.lengthFt || 18,
-        roomWidthFt: proj.rooms?.[0]?.widthFt || 14,
-        wallHeightFt: proj.rooms?.[0]?.heightFt || 10,
-        wallColor: proj.rooms?.[0]?.wallColor || '#F7F5F0',
-        floorColor: proj.rooms?.[0]?.floorColor || '#C89D66',
-        floorTexture: 'tile',
-        items: [
-          { id: 'obj-1', type: 'sofa', name: 'Boucle 3-Seater Sofa', category: 'Furniture', xFt: 5.0, yFt: 8.5, wFt: 7.0, dFt: 3.0, hFt: 2.8, rot: 0, color: '#89917D', textureType: 'fabric' },
-          { id: 'obj-2', type: 'wardrobe', name: 'Sliding Wardrobe', category: 'Carpentry', xFt: 0.5, yFt: 1.5, wFt: 7.0, dFt: 2.0, hFt: 7.5, rot: 0, color: '#8D714D', textureType: 'wood' }
-        ]
-      };
+      setMaterials(Array.isArray(mats) ? mats : []);
+
+      const rooms = proj.rooms || [];
+      const chosenRoom = preferredRoomId
+        ? rooms.find((r) => r.id === preferredRoomId) || rooms[0]
+        : rooms.find((r) => r.id === proj.designs?.[0]?.roomId) || rooms[0] || null;
+      setActiveRoomId(chosenRoom?.id || null);
+
+      const matchingDesign = chosenRoom
+        ? proj.designs?.find((d) => d.roomId === chosenRoom.id) || proj.designs?.[0]
+        : proj.designs?.[0];
+
+      const layout = normalizeLayout(matchingDesign?.canvasData, chosenRoom);
       setLiveLayout(layout);
-      if (layout.items?.length) setSelectedId(layout.items[0].id);
-      const q = await api(`/api/projects/${activeProject.id}/calculate-quantities`, { method: 'POST', body: JSON.stringify({ items: layout.items }) });
-      setQtyPreview(q);
-    } catch {
-      // ignore initial load error
+      setSelectedId(layout.items?.[0]?.id || null);
+      await recalculate(layout, proj.id);
+    } catch (err) {
+      setLoadError(err.message || 'Failed to load Design Studio');
     }
-  };
+  }, [activeProject?.id, api, recalculate]);
 
   useEffect(() => { loadStudio(); }, [activeProject?.id]);
 
-  const recalculate = async (layout) => {
-    if (!fullProj?.id) return;
+  const handleSelectRoom = (roomId) => {
+    const room = (fullProj?.rooms || []).find((r) => r.id === roomId);
+    if (!room) return;
+    setActiveRoomId(room.id);
+    const roomDesign = (fullProj?.designs || []).find((d) => d.roomId === room.id);
+    const next = normalizeLayout(
+      roomDesign?.canvasData || {
+        roomId: room.id,
+        roomName: room.name,
+        roomLengthFt: room.lengthFt,
+        roomWidthFt: room.widthFt,
+        wallHeightFt: room.heightFt,
+        wallColor: room.wallColor,
+        floorColor: room.floorColor,
+        floorTexture: 'tile',
+        items: []
+      },
+      room
+    );
+    setLiveLayout(next);
+    setSelectedId(next.items?.[0]?.id || null);
+    recalculate(next);
+  };
+
+  const handleCreateRoom = async (e) => {
+    e.preventDefault();
+    if (!fullProj?.id || !newRoomName.trim()) return;
+    setSaveError('');
     try {
-      const q = await api(`/api/projects/${fullProj.id}/calculate-quantities`, {
+      const created = await api(`/api/projects/${fullProj.id}/rooms`, {
         method: 'POST',
-        body: JSON.stringify({ items: layout?.items || [] })
+        body: JSON.stringify({
+          name: newRoomName.trim(),
+          roomType: 'Custom Studio Room',
+          lengthFt: Number(newRoomL || 18),
+          widthFt: Number(newRoomW || 14),
+          heightFt: Number(newRoomH || 10)
+        })
       });
-      setQtyPreview(q);
-    } catch {
-      // silent
+      const updatedProj = { ...fullProj, rooms: [...(fullProj.rooms || []), created] };
+      setFullProj(updatedProj);
+      setActiveRoomId(created.id);
+      const freshLayout = normalizeLayout({
+        roomId: created.id,
+        roomName: created.name,
+        roomLengthFt: created.lengthFt,
+        roomWidthFt: created.widthFt,
+        wallHeightFt: created.heightFt,
+        wallColor: created.wallColor || '#F7F5F0',
+        floorColor: created.floorColor || '#C89D66',
+        floorTexture: 'tile',
+        items: []
+      }, created);
+      setLiveLayout(freshLayout);
+      setSelectedId(null);
+      setShowNewRoomForm(false);
+      setNewRoomName('');
+      if (notify) notify(`Room "${created.name}" created (${created.lengthFt}×${created.widthFt}×${created.heightFt} ft).`);
+    } catch (err) {
+      setSaveError(err.message || 'Failed to create room');
+      if (notify) notify(err.message, 'error');
     }
+  };
+
+  const updateLayout = (patch) => {
+    setLiveLayout((prev) => {
+      const next = { ...(prev || {}), ...patch };
+      return next;
+    });
   };
 
   const updateSelectedItem = (patch) => {
     if (!liveLayout || !selectedId) return;
-    const nextItems = (liveLayout.items || []).map((it) => (it.id === selectedId ? { ...it, ...patch } : it));
+    const nextItems = (liveLayout.items || []).map((it) => {
+      if (it.id !== selectedId) return it;
+      const merged = { ...it, ...patch };
+      // Keep legacy `rot` synchronized with `rotY`
+      if (patch.rotY !== undefined) merged.rot = Number(patch.rotY);
+      else if (patch.rot !== undefined) merged.rotY = Number(patch.rot);
+      return merged;
+    });
     const nextLayout = { ...liveLayout, items: nextItems };
     setLiveLayout(nextLayout);
     recalculate(nextLayout);
   };
 
   const addPresetTo3D = (preset) => {
-    const newItem = {
+    const newItem = normalizeItem({
       ...preset,
-      id: `obj-${Date.now()}`,
-      xFt: 2.0,
-      yFt: 2.0,
+      id: makeUniqueId(),
+      xFt: Number((2 + ((liveLayout?.items?.length || 0) % 4) * 1.5).toFixed(1)),
+      yFt: Number((2 + ((liveLayout?.items?.length || 0) % 3) * 1.5).toFixed(1)),
       rot: 0,
-      thicknessMm: 18
-    };
-    const nextLayout = { ...(liveLayout || { roomLengthFt: 18, roomWidthFt: 14, wallHeightFt: 10, items: [] }), items: [...(liveLayout?.items || []), newItem] };
+      rotX: 0,
+      rotY: 0,
+      rotZ: 0
+    });
+    const base = liveLayout || normalizeLayout(null, fullProj?.rooms?.[0]);
+    const nextLayout = { ...base, items: [...(base.items || []), newItem] };
     setLiveLayout(nextLayout);
     setSelectedId(newItem.id);
     recalculate(nextLayout);
   };
 
   const duplicateSelected = () => {
-    if (!selectedItem) return;
-    const copy = { ...selectedItem, id: `obj-${Date.now()}`, xFt: (selectedItem.xFt || 0) + 1.5, yFt: (selectedItem.yFt || 0) + 1.5 };
+    if (!selectedItem || !liveLayout) return;
+    // Deep clone so duplicated item is 100% independent
+    const copy = normalizeItem({
+      ...JSON.parse(JSON.stringify(selectedItem)),
+      id: makeUniqueId(),
+      name: `${selectedItem.name} (Copy)`,
+      xFt: Number(((selectedItem.xFt || 0) + 1.5).toFixed(2)),
+      yFt: Number(((selectedItem.yFt || 0) + 1.5).toFixed(2))
+    });
     const nextLayout = { ...liveLayout, items: [...liveLayout.items, copy] };
     setLiveLayout(nextLayout);
     setSelectedId(copy.id);
@@ -103,7 +263,7 @@ export default function DesignStudioPage({ activeProject, initialMode = '2D', ap
   };
 
   const deleteSelected = () => {
-    if (!selectedItem) return;
+    if (!selectedItem || !liveLayout) return;
     const nextItems = liveLayout.items.filter((i) => i.id !== selectedItem.id);
     const nextLayout = { ...liveLayout, items: nextItems };
     setLiveLayout(nextLayout);
@@ -113,20 +273,52 @@ export default function DesignStudioPage({ activeProject, initialMode = '2D', ap
 
   const handleSave = async (canvasData, title) => {
     if (!fullProj?.id) return;
+    setSaving(true);
+    setSaveError('');
     try {
-      const dataToSave = canvasData || liveLayout;
+      const targetRoomId = activeRoomId || fullProj.rooms?.[0]?.id || null;
+      const raw = canvasData || liveLayout;
+      const dataToSave = {
+        ...raw,
+        roomId: targetRoomId,
+        roomLengthFt: Number(raw.roomLengthFt || 18),
+        roomWidthFt: Number(raw.roomWidthFt || 14),
+        wallHeightFt: Number(raw.wallHeightFt || raw.roomHeightFt || 10)
+      };
       setLiveLayout(dataToSave);
-      await api(`/api/projects/${fullProj.id}/designs`, {
+
+      // 1. Persist DesignVersion (+ linked Room dimension sync on backend)
+      const savedDesign = await api(`/api/projects/${fullProj.id}/designs`, {
         method: 'POST',
-        body: JSON.stringify({ roomId: fullProj.rooms?.[0]?.id, title: title || `3D Studio Revision`, canvasData: dataToSave, status: 'SUBMITTED' })
+        body: JSON.stringify({
+          roomId: targetRoomId,
+          title: title || `${dataToSave.roomName || '3D Studio'} Revision`,
+          canvasData: dataToSave,
+          status: 'SUBMITTED'
+        })
       });
+
+      // 2. Sync DesignComponents for BOM/BOQ/Excel engine
       await api(`/api/projects/${fullProj.id}/components/sync`, {
         method: 'POST',
         body: JSON.stringify({ items: dataToSave.items || [] })
       });
-      notify('2D/3D layout & geometry components saved and synced!');
+
+      setFullProj((prev) => prev ? {
+        ...prev,
+        designs: [savedDesign, ...(prev.designs || [])]
+      } : prev);
+      setLastSavedAt(new Date().toLocaleTimeString());
+      if (notify) notify('2D/3D layout, PBR materials & geometry components saved and synced!');
       recalculate(dataToSave);
-    } catch (err) { notify(err.message, 'error'); }
+      return savedDesign;
+    } catch (err) {
+      setSaveError(err.message || 'Save & Sync failed. Check your connection and retry.');
+      if (notify) notify(err.message || 'Save failed', 'error');
+      return null;
+    } finally {
+      setSaving(false);
+    }
   };
 
   const triggerGenerateBom = async () => {
@@ -178,148 +370,418 @@ export default function DesignStudioPage({ activeProject, initialMode = '2D', ap
   }
 
   const selectedItem = (liveLayout?.items || []).find((i) => i.id === selectedId) || null;
-  const selectedMat = materials.find((m) => m.id === selectedItem?.materialId);
+  const selectedMat = materials.find((m) => m.id === (activeSurface === 'accent' ? selectedItem?.accentMaterialId : selectedItem?.materialId));
+  const activeRoom = (fullProj?.rooms || []).find((r) => r.id === activeRoomId) || fullProj?.rooms?.[0];
+
+  const applyCatalogMaterial = (matId) => {
+    const mat = materials.find((m) => m.id === matId);
+    if (!mat) {
+      if (activeSurface === 'accent') updateSelectedItem({ accentMaterialId: '' });
+      else updateSelectedItem({ materialId: '' });
+      return;
+    }
+    if (activeSurface === 'accent') {
+      updateSelectedItem({
+        accentMaterialId: mat.id,
+        accentColor: mat.swatchColor || selectedItem?.accentColor || '#242321',
+        accentTextureType: mat.textureType || 'metal'
+      });
+    } else {
+      updateSelectedItem({
+        materialId: mat.id,
+        color: mat.swatchColor || selectedItem?.color,
+        textureType: mat.textureType || 'wood',
+        finishName: mat.finish,
+        thicknessMm: mat.thicknessMm || 18
+      });
+    }
+  };
 
   return (
     <div className="ds-fade-in">
       <PageHeader
         title={mode === '3D' ? '3D PBR Visualization & Material Studio' : '2D Spatial Floor Plan Studio'}
-        subtitle={`Synced geometry, PBR textures & real-time quantity engine for ${activeProject.name}`}
+        subtitle={`Synced geometry, PBR textures, independent rotation & real-time quantity engine for ${activeProject.name}`}
         actions={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {lastSavedAt && (
+              <span data-testid="studio-saved-indicator" style={{ fontSize: 12, color: 'var(--success)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <CheckCircle2 size={13} /> Saved {lastSavedAt}
+              </span>
+            )}
             <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
-              <button className={`btn btn-sm ${mode === '2D' ? 'btn-primary' : 'btn-secondary'}`} style={{ border: 'none', borderRadius: 0 }} onClick={() => setMode('2D')}>
+              <button type="button" className={`btn btn-sm ${mode === '2D' ? 'btn-primary' : 'btn-secondary'}`} style={{ border: 'none', borderRadius: 0 }} onClick={() => setMode('2D')}>
                 <Compass size={14} /> 2D Planner
               </button>
-              <button className={`btn btn-sm ${mode === '3D' ? 'btn-gradient' : 'btn-secondary'}`} style={{ border: 'none', borderRadius: 0 }} onClick={() => setMode('3D')}>
+              <button type="button" data-testid="switch-to-3d-btn" className={`btn btn-sm ${mode === '3D' ? 'btn-gradient' : 'btn-secondary'}`} style={{ border: 'none', borderRadius: 0 }} onClick={() => setMode('3D')}>
                 <Box size={14} /> 3D PBR Studio
               </button>
             </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => handleSave(liveLayout, `Studio Sync ${new Date().toLocaleTimeString()}`)}>
-              <Save size={14} /> Save & Sync
+            <button
+              type="button"
+              data-testid="studio-save-sync-btn"
+              className="btn btn-primary btn-sm"
+              disabled={saving}
+              onClick={() => handleSave(liveLayout, `Studio Sync ${new Date().toLocaleTimeString()}`)}
+            >
+              <Save size={14} /> {saving ? 'Saving...' : 'Save & Sync'}
             </button>
           </div>
         }
       />
 
+      {(saveError || loadError) && (
+        <div data-testid="studio-error-banner" style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <AlertCircle size={15} /> {saveError || loadError}
+          </span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSaveError(''); setLoadError(''); loadStudio(activeRoomId); }}>Retry</button>
+        </div>
+      )}
+
       {mode === '2D' ? (
         <TwoDStudio
           project={fullProj}
-          room={fullProj?.rooms?.[0]}
+          room={activeRoom}
           initialLayout={liveLayout}
           designs={fullProj?.designs || []}
           onSaveLayout={handleSave}
-          onSwitchTo3D={(data) => { setLiveLayout(data); setMode('3D'); recalculate(data); }}
+          onSwitchTo3D={(data) => {
+            const merged = normalizeLayout(data, activeRoom);
+            setLiveLayout(merged);
+            setMode('3D');
+            recalculate(merged);
+          }}
         />
       ) : (
         <div>
-          {/* 3-Column Advanced 3D Editor Layout: LEFT Library | CENTRE 3D PBR Viewport | RIGHT Material & Properties */}
-          <div className="grid-12" style={{ marginBottom: 20 }}>
-            {/* LEFT PANEL */}
-            <div className="col-3 card" style={{ padding: 16 }}>
-              <h4 style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>Room & Library</h4>
-              <div className="grid-12" style={{ gap: 8, marginBottom: 14 }}>
-                <div className="col-4"><label className="form-label">L (ft)</label><input type="number" className="form-input" value={liveLayout?.roomLengthFt || 18} onChange={(e) => setLiveLayout({ ...liveLayout, roomLengthFt: Number(e.target.value) })} /></div>
-                <div className="col-4"><label className="form-label">W (ft)</label><input type="number" className="form-input" value={liveLayout?.roomWidthFt || 14} onChange={(e) => setLiveLayout({ ...liveLayout, roomWidthFt: Number(e.target.value) })} /></div>
-                <div className="col-4"><label className="form-label">H (ft)</label><input type="number" className="form-input" value={liveLayout?.roomHeightFt || 10} onChange={(e) => setLiveLayout({ ...liveLayout, roomHeightFt: Number(e.target.value) })} /></div>
+          {/* 3-Column Advanced 3D Editor Layout */}
+          <div className="grid-12" style={{ marginBottom: 20, alignItems: 'start' }}>
+            {/* LEFT PANEL: Room Management, Dimensions, Floor/Wall & Furniture Library */}
+            <div className="col-3 card" style={{ padding: 14, maxHeight: 760, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h4 style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Home size={13} /> Room & Library
+                </h4>
+                <button
+                  type="button"
+                  data-testid="toggle-new-room-btn"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                  onClick={() => setShowNewRoomForm(!showNewRoomForm)}
+                >
+                  <Plus size={11} /> Room
+                </button>
               </div>
-              <div className="form-group">
-                <label className="form-label">Floor Material Texture</label>
-                <select className="form-select" value={liveLayout?.floorTexture || 'tile'} onChange={(e) => setLiveLayout({ ...liveLayout, floorTexture: e.target.value })}>
-                  <option value="tile">Porcelain Tile Grid</option>
-                  <option value="marble">Italian Botticino Marble</option>
-                  <option value="wood">Engineered Oak Flooring</option>
-                  <option value="quartz">Polished Stone Quartz</option>
-                </select>
+
+              {showNewRoomForm && (
+                <form onSubmit={handleCreateRoom} data-testid="new-room-form" style={{ padding: 10, background: 'var(--ivory)', borderRadius: 10, marginBottom: 12, border: '1px solid var(--border)' }}>
+                  <input
+                    className="form-input"
+                    data-testid="new-room-name"
+                    style={{ height: 30, fontSize: 12, marginBottom: 6 }}
+                    placeholder="Room name (e.g. Master Suite)"
+                    value={newRoomName}
+                    onChange={(e) => setNewRoomName(e.target.value)}
+                    required
+                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 6 }}>
+                    <input type="number" data-testid="new-room-l" className="form-input" style={{ height: 28, fontSize: 11.5 }} value={newRoomL} onChange={(e) => setNewRoomL(Number(e.target.value))} placeholder="L" min={6} />
+                    <input type="number" data-testid="new-room-w" className="form-input" style={{ height: 28, fontSize: 11.5 }} value={newRoomW} onChange={(e) => setNewRoomW(Number(e.target.value))} placeholder="W" min={6} />
+                    <input type="number" data-testid="new-room-h" className="form-input" style={{ height: 28, fontSize: 11.5 }} value={newRoomH} onChange={(e) => setNewRoomH(Number(e.target.value))} placeholder="H" min={7} />
+                  </div>
+                  <button type="submit" data-testid="create-room-submit" className="btn btn-primary btn-sm" style={{ width: '100%', height: 28, fontSize: 11.5 }}>Create Room</button>
+                </form>
+              )}
+
+              {(fullProj?.rooms || []).length > 0 && (
+                <div className="form-group" style={{ marginBottom: 10 }}>
+                  <label className="form-label" style={{ fontSize: 11 }}>Active Room</label>
+                  <select className="form-select" data-testid="room-selector" style={{ height: 32, fontSize: 12 }} value={activeRoomId || ''} onChange={(e) => handleSelectRoom(e.target.value)}>
+                    {(fullProj?.rooms || []).map((r) => (
+                      <option key={r.id} value={r.id}>{r.name} ({r.lengthFt}×{r.widthFt}×{r.heightFt}′)</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 10 }}>
+                <div>
+                  <label className="form-label" style={{ fontSize: 11 }}>L (ft)</label>
+                  <input type="number" min={6} max={80} data-testid="room-len-input" className="form-input" style={{ height: 30, fontSize: 12 }} value={liveLayout?.roomLengthFt ?? 18} onChange={(e) => updateLayout({ roomLengthFt: Number(e.target.value) })} />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontSize: 11 }}>W (ft)</label>
+                  <input type="number" min={6} max={80} data-testid="room-wid-input" className="form-input" style={{ height: 30, fontSize: 12 }} value={liveLayout?.roomWidthFt ?? 14} onChange={(e) => updateLayout({ roomWidthFt: Number(e.target.value) })} />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontSize: 11 }}>H (ft)</label>
+                  <input type="number" min={7} max={30} data-testid="room-ht-input" className="form-input" style={{ height: 30, fontSize: 12 }} value={liveLayout?.wallHeightFt ?? 10} onChange={(e) => updateLayout({ wallHeightFt: Number(e.target.value) })} />
+                </div>
               </div>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 8 }}>ADD 3D COMPONENT</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+
+              <div className="form-group" style={{ marginBottom: 8 }}>
+                <label className="form-label" style={{ fontSize: 11 }}>Floor Texture & Rotation ({liveLayout?.floorTextureRotation || 0}°)</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 62px', gap: 6 }}>
+                  <select className="form-select" data-testid="floor-texture-select" style={{ height: 30, fontSize: 12 }} value={liveLayout?.floorTexture || 'tile'} onChange={(e) => updateLayout({ floorTexture: e.target.value })}>
+                    <option value="tile">Porcelain Tile Grid</option>
+                    <option value="marble">Italian Botticino Marble</option>
+                    <option value="wood">Engineered Oak Flooring</option>
+                    <option value="quartz">Polished Stone Quartz</option>
+                  </select>
+                  <input type="color" aria-label="Floor Color" style={{ width: '100%', height: 30, border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer' }} value={liveLayout?.floorColor || '#C89D66'} onChange={(e) => updateLayout({ floorColor: e.target.value })} />
+                </div>
+                <div style={{ display: 'flex', gap: 3, marginTop: 5, flexWrap: 'wrap' }}>
+                  {TEXTURE_ROTATION_ANGLES.map((deg) => (
+                    <button
+                      key={`fl-${deg}`}
+                      type="button"
+                      data-testid={`floor-tex-rot-${deg}`}
+                      className={`btn btn-sm ${(liveLayout?.floorTextureRotation || 0) === deg ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ height: 22, fontSize: 10.5, padding: '0 6px' }}
+                      onClick={() => updateLayout({ floorTextureRotation: deg })}
+                    >
+                      {deg}°
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', margin: '10px 0 6px' }}>ADD 3D FURNITURE COMPONENT</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 12 }}>
                 {FURNITURE_PRESETS.map((p) => (
-                  <button key={p.name} className="btn btn-secondary btn-sm" style={{ justifyContent: 'space-between' }} onClick={() => addPresetTo3D(p)}>
+                  <button
+                    key={p.type}
+                    type="button"
+                    data-testid={`add-furniture-${p.type}`}
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'space-between', height: 30, fontSize: 12 }}
+                    onClick={() => addPresetTo3D(p)}
+                  >
                     <span>{p.name}</span> <Plus size={13} />
                   </button>
                 ))}
               </div>
+
+              {/* Placed Scene Hierarchy List for reliable selection */}
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 6 }}>
+                  SCENE OBJECTS ({(liveLayout?.items || []).length})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {(liveLayout?.items || []).map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      data-testid={`scene-item-${it.id}`}
+                      className={`btn btn-sm ${selectedId === it.id ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ justifyContent: 'space-between', height: 28, fontSize: 11.5, padding: '0 8px' }}
+                      onClick={() => setSelectedId(it.id)}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.name}</span>
+                      <span style={{ width: 10, height: 10, borderRadius: 99, background: it.color || '#8D714D', border: '1px solid rgba(255,255,255,0.4)' }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            {/* CENTRE PANEL */}
+            {/* CENTRE PANEL: 3D WebGL PBR Viewport */}
             <div className="col-6">
               <ThreeCanvas
-                roomName={fullProj?.rooms?.[0]?.name || fullProj?.name}
+                roomName={activeRoom?.name || liveLayout?.roomName || fullProj?.name}
                 layoutData={liveLayout || { roomLengthFt: 18, roomWidthFt: 14, wallHeightFt: 10, items: [] }}
                 selectedId={selectedId}
                 onSelectItem={setSelectedId}
+                onExportPng={() => notify && notify('3D PBR viewport snapshot exported as PNG!')}
               />
             </div>
 
-            {/* RIGHT PANEL: Selected Component Properties & Material Assignment */}
-            <div className="col-3 card" style={{ padding: 16 }}>
-              <h4 style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>
-                Component & Material
+            {/* RIGHT PANEL: Component Transform (Position, Size, X/Y/Z Rotation) + Material & PBR Editor */}
+            <div className="col-3 card" style={{ padding: 14, maxHeight: 760, overflowY: 'auto' }}>
+              <h4 style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
+                <Sliders size={13} /> Transform, Material & PBR
               </h4>
+
               {selectedItem ? (
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 8 }}>{selectedItem.name}</div>
-                  <div className="grid-12" style={{ gap: 8, marginBottom: 10 }}>
-                    <div className="col-4"><label className="form-label">L (ft)</label><input type="number" step="0.5" className="form-input" value={selectedItem.wFt} onChange={(e) => updateSelectedItem({ wFt: Number(e.target.value) })} /></div>
-                    <div className="col-4"><label className="form-label">D (ft)</label><input type="number" step="0.5" className="form-input" value={selectedItem.dFt} onChange={(e) => updateSelectedItem({ dFt: Number(e.target.value) })} /></div>
-                    <div className="col-4"><label className="form-label">H (ft)</label><input type="number" step="0.5" className="form-input" value={selectedItem.hFt} onChange={(e) => updateSelectedItem({ hFt: Number(e.target.value) })} /></div>
-                  </div>
-                  <div className="grid-12" style={{ gap: 8, marginBottom: 10 }}>
-                    <div className="col-6"><label className="form-label">Rotate (°)</label><input type="number" step="15" className="form-input" value={selectedItem.rot || 0} onChange={(e) => updateSelectedItem({ rot: Number(e.target.value) })} /></div>
-                    <div className="col-6"><label className="form-label">Thickness (mm)</label><input type="number" className="form-input" value={selectedItem.thicknessMm || 18} onChange={(e) => updateSelectedItem({ thicknessMm: Number(e.target.value) })} /></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <strong data-testid="selected-item-title" style={{ fontSize: 14 }}>{selectedItem.name}</strong>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button type="button" data-testid="duplicate-item-btn" className="btn btn-secondary btn-sm" style={{ height: 26, padding: '0 7px' }} onClick={duplicateSelected} title="Duplicate"><Copy size={12} /></button>
+                      <button type="button" data-testid="delete-item-btn" className="btn btn-secondary btn-sm" style={{ height: 26, padding: '0 7px', color: 'var(--danger)' }} onClick={deleteSelected} title="Delete"><Trash2 size={12} /></button>
+                    </div>
                   </div>
 
-                  <div className="form-group">
-                    <label className="form-label">Assign Catalogue Material</label>
-                    <select
-                      className="form-select"
-                      value={selectedItem.materialId || ''}
-                      onChange={(e) => {
-                        const mat = materials.find((m) => m.id === e.target.value);
-                        if (mat) {
-                          updateSelectedItem({
-                            materialId: mat.id,
-                            color: mat.swatchColor || selectedItem.color,
-                            textureType: mat.textureType || 'wood',
-                            finishName: mat.finish,
-                            thicknessMm: mat.thicknessMm || 18
-                          });
-                        }
-                      }}
-                    >
-                      <option value="">Studio Default Finish</option>
-                      {materials.map((m) => (
-                        <option key={m.id} value={m.id}>{m.sku} — {m.name} (₹{m.unitPrice}/{m.unit})</option>
-                      ))}
-                    </select>
+                  {/* Position (Move) */}
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 4 }}>POSITION (MOVE FT)</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 10.5 }}>X (ft)</label>
+                      <input type="number" step="0.5" data-testid="item-pos-x" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.xFt ?? 0} onChange={(e) => updateSelectedItem({ xFt: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 10.5 }}>Y / Z (ft)</label>
+                      <input type="number" step="0.5" data-testid="item-pos-y" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.yFt ?? 0} onChange={(e) => updateSelectedItem({ yFt: Number(e.target.value) })} />
+                    </div>
                   </div>
 
-                  <div className="form-group">
-                    <label className="form-label">3D PBR Texture Type</label>
-                    <select className="form-select" value={selectedItem.textureType || 'wood'} onChange={(e) => updateSelectedItem({ textureType: e.target.value })}>
-                      <option value="wood">Natural / Veneer Wood Grain</option>
-                      <option value="laminate">Matte Architectural Laminate</option>
-                      <option value="marble">Italian Marble Veining</option>
-                      <option value="quartz">Engineered Stone Quartz</option>
-                      <option value="fabric">Woven Boucle Fabric</option>
-                      <option value="metal">Brushed Bronze / Steel</option>
-                      <option value="glass">High-Gloss Acrylic / Glass</option>
-                    </select>
+                  {/* Dimensions (Resize) */}
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 4 }}>DIMENSIONS (RESIZE FT)</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 8 }}>
+                    <div><label className="form-label" style={{ fontSize: 10.5 }}>W</label><input type="number" step="0.5" min="0.5" data-testid="item-dim-w" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.wFt} onChange={(e) => updateSelectedItem({ wFt: Number(e.target.value) })} /></div>
+                    <div><label className="form-label" style={{ fontSize: 10.5 }}>D</label><input type="number" step="0.5" min="0.4" data-testid="item-dim-d" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.dFt} onChange={(e) => updateSelectedItem({ dFt: Number(e.target.value) })} /></div>
+                    <div><label className="form-label" style={{ fontSize: 10.5 }}>H</label><input type="number" step="0.5" min="0.5" data-testid="item-dim-h" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.hFt} onChange={(e) => updateSelectedItem({ hFt: Number(e.target.value) })} /></div>
                   </div>
 
-                  <div style={{ padding: 10, background: 'var(--ivory)', borderRadius: 10, fontSize: 12.5, marginBottom: 12 }}>
+                  {/* Independent Object Rotation (X / Y / Z axes) */}
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <RotateCw size={11} /> OBJECT ROTATION (X / Y / Z °)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 10 }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 10.5, color: '#DC2626' }}>X°</label>
+                      <input type="number" step="15" data-testid="item-rot-x" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.rotX ?? 0} onChange={(e) => updateSelectedItem({ rotX: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 10.5, color: '#16A34A' }}>Y°</label>
+                      <input type="number" step="15" data-testid="item-rot-y" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.rotY ?? selectedItem.rot ?? 0} onChange={(e) => updateSelectedItem({ rotY: Number(e.target.value) })} />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 10.5, color: '#2563EB' }}>Z°</label>
+                      <input type="number" step="15" data-testid="item-rot-z" className="form-input" style={{ height: 28, fontSize: 12 }} value={selectedItem.rotZ ?? 0} onChange={(e) => updateSelectedItem({ rotZ: Number(e.target.value) })} />
+                    </div>
+                  </div>
+
+                  {/* Independent Surface Selector (Primary vs Accent) */}
+                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 8 }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-subtle)', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <Palette size={11} /> SURFACE MATERIAL EDITOR
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginBottom: 8 }}>
+                      <button type="button" data-testid="surface-primary-btn" className={`btn btn-sm ${activeSurface === 'primary' ? 'btn-primary' : 'btn-secondary'}`} style={{ height: 26, fontSize: 11 }} onClick={() => setActiveSurface('primary')}>Primary Surface</button>
+                      <button type="button" data-testid="surface-accent-btn" className={`btn btn-sm ${activeSurface === 'accent' ? 'btn-primary' : 'btn-secondary'}`} style={{ height: 26, fontSize: 11 }} onClick={() => setActiveSurface('accent')}>Accent / Trim</button>
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 8 }}>
+                      <label className="form-label" style={{ fontSize: 11 }}>Material Catalogue</label>
+                      <select
+                        className="form-select"
+                        data-testid="material-catalog-select"
+                        style={{ height: 30, fontSize: 11.5 }}
+                        value={activeSurface === 'accent' ? (selectedItem.accentMaterialId || '') : (selectedItem.materialId || '')}
+                        onChange={(e) => applyCatalogMaterial(e.target.value)}
+                      >
+                        <option value="">Studio Custom Finish</option>
+                        {materials.map((m) => (
+                          <option key={m.id} value={m.id}>{m.sku} — {m.name} (₹{m.unitPrice}/{m.unit})</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Swatch Preview */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                      <input
+                        type="color"
+                        data-testid="pbr-base-color"
+                        aria-label="Base Colour"
+                        style={{ width: 34, height: 30, border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer' }}
+                        value={activeSurface === 'accent' ? (selectedItem.accentColor || '#242321') : (selectedItem.color || '#8D714D')}
+                        onChange={(e) => updateSelectedItem(activeSurface === 'accent' ? { accentColor: e.target.value } : { color: e.target.value })}
+                      />
+                      <select
+                        className="form-select"
+                        data-testid="pbr-texture-type"
+                        style={{ height: 30, fontSize: 11.5, flex: 1 }}
+                        value={activeSurface === 'accent' ? (selectedItem.accentTextureType || 'metal') : (selectedItem.textureType || 'wood')}
+                        onChange={(e) => updateSelectedItem(activeSurface === 'accent' ? { accentTextureType: e.target.value } : { textureType: e.target.value })}
+                      >
+                        <option value="wood">Wood Grain</option>
+                        <option value="laminate">Matte Laminate</option>
+                        <option value="marble">Italian Marble</option>
+                        <option value="quartz">Engineered Quartz</option>
+                        <option value="tile">Porcelain Tile</option>
+                        <option value="fabric">Woven Fabric</option>
+                        <option value="metal">Brushed Metal</option>
+                        <option value="glass">Glass / Acrylic</option>
+                      </select>
+                    </div>
+
+                    {/* Independent Material Texture Rotation (0, 45, 90, 180, 270, 360) */}
+                    <div style={{ marginBottom: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                        <label className="form-label" style={{ margin: 0, fontSize: 11 }}>Texture Rotation</label>
+                        <strong className="num" data-testid="tex-rot-value">
+                          {activeSurface === 'accent' ? (selectedItem.accentTextureRotation || 0) : (selectedItem.textureRotation || 0)}°
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginBottom: 5 }}>
+                        {TEXTURE_ROTATION_ANGLES.map((deg) => {
+                          const cur = activeSurface === 'accent' ? (selectedItem.accentTextureRotation || 0) : (selectedItem.textureRotation || 0);
+                          return (
+                            <button
+                              key={deg}
+                              type="button"
+                              data-testid={`tex-rot-${deg}`}
+                              className={`btn btn-sm ${cur === deg ? 'btn-primary' : 'btn-secondary'}`}
+                              style={{ height: 22, fontSize: 10.5, padding: '0 6px' }}
+                              onClick={() => updateSelectedItem(activeSurface === 'accent' ? { accentTextureRotation: deg } : { textureRotation: deg })}
+                            >
+                              {deg}°
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={360}
+                        step={5}
+                        data-testid="pbr-texture-rotation-slider"
+                        style={{ width: '100%' }}
+                        value={activeSurface === 'accent' ? (selectedItem.accentTextureRotation || 0) : (selectedItem.textureRotation || 0)}
+                        onChange={(e) => updateSelectedItem(activeSurface === 'accent' ? { accentTextureRotation: Number(e.target.value) } : { textureRotation: Number(e.target.value) })}
+                      />
+                    </div>
+
+                    {/* Full PBR Sliders */}
+                    {activeSurface === 'primary' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11 }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Roughness</span><strong className="num">{Number(selectedItem.roughness ?? 0.55).toFixed(2)}</strong></div>
+                          <input type="range" min={0} max={1} step={0.05} data-testid="pbr-roughness" style={{ width: '100%' }} value={selectedItem.roughness ?? 0.55} onChange={(e) => updateSelectedItem({ roughness: Number(e.target.value) })} />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Metalness</span><strong className="num">{Number(selectedItem.metalness ?? 0.05).toFixed(2)}</strong></div>
+                          <input type="range" min={0} max={1} step={0.05} data-testid="pbr-metalness" style={{ width: '100%' }} value={selectedItem.metalness ?? 0.05} onChange={(e) => updateSelectedItem({ metalness: Number(e.target.value) })} />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Bump Strength</span><strong className="num">{Number(selectedItem.bumpStrength ?? 0.25).toFixed(2)}</strong></div>
+                          <input type="range" min={0} max={1} step={0.05} data-testid="pbr-bump" style={{ width: '100%' }} value={selectedItem.bumpStrength ?? 0.25} onChange={(e) => updateSelectedItem({ bumpStrength: Number(e.target.value) })} />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Texture Scale</span><strong className="num">{Number(selectedItem.textureScale ?? 1).toFixed(2)}×</strong></div>
+                          <input type="range" min={0.25} max={5} step={0.25} data-testid="pbr-scale" style={{ width: '100%' }} value={selectedItem.textureScale ?? 1} onChange={(e) => updateSelectedItem({ textureScale: Number(e.target.value) })} />
+                        </div>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Opacity</span><strong className="num">{Number(selectedItem.opacity ?? 1).toFixed(2)}</strong></div>
+                          <input type="range" min={0.1} max={1} step={0.05} data-testid="pbr-opacity" style={{ width: '100%' }} value={selectedItem.opacity ?? 1} onChange={(e) => updateSelectedItem({ opacity: Number(e.target.value) })} />
+                        </div>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', paddingTop: 2 }}>
+                          <input type="checkbox" data-testid="pbr-normal-map" checked={Boolean(selectedItem.normalMap)} onChange={(e) => updateSelectedItem({ normalMap: e.target.checked })} />
+                          <span>Enable Procedural Normal Map</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ padding: 9, background: 'var(--ivory)', borderRadius: 10, fontSize: 12 }}>
                     <div>Elevation Area: <strong>{((selectedItem.wFt || 4) * (selectedItem.hFt || 3)).toFixed(1)} sq.ft</strong></div>
                     {selectedMat && <div>Rate: <strong>{formatINR(selectedMat.unitPrice)} / {selectedMat.unit}</strong></div>}
                   </div>
-
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={duplicateSelected}><Copy size={13} /> Duplicate</button>
-                    <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={deleteSelected}><Trash2 size={13} /></button>
-                  </div>
                 </div>
               ) : (
-                <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>Click any 3D object in the viewport to edit its dimensions, PBR texture, or catalogue material.</p>
+                <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>Click any 3D object in the viewport or Scene Objects list to edit its position, rotation, material, or PBR properties.</p>
               )}
             </div>
           </div>
@@ -332,9 +794,9 @@ export default function DesignStudioPage({ activeProject, initialMode = '2D', ap
                 <p className="card-subtitle">Calculated automatically from room geometry & selected 3D materials</p>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button className="btn btn-secondary btn-sm" onClick={triggerGenerateBom}><Layers size={14} /> Generate BOM</button>
-                <button className="btn btn-primary btn-sm" onClick={triggerGenerateBoq}><Calculator size={14} /> Generate BOQ</button>
-                <button className="btn btn-gradient btn-sm" onClick={downloadExcelWorkbook} disabled={busyExport}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={triggerGenerateBom}><Layers size={14} /> Generate BOM</button>
+                <button type="button" className="btn btn-primary btn-sm" onClick={triggerGenerateBoq}><Calculator size={14} /> Generate BOQ</button>
+                <button type="button" className="btn btn-gradient btn-sm" onClick={downloadExcelWorkbook} disabled={busyExport}>
                   <FileSpreadsheet size={14} /> {busyExport ? 'Generating XLSX...' : 'Export 12-Sheet Excel'}
                 </button>
               </div>

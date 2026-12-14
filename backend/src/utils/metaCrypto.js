@@ -1,10 +1,15 @@
 import crypto from 'crypto';
 
 function getEncryptionKey() {
+  const configured = process.env.META_ENCRYPTION_KEY;
+  if (process.env.NODE_ENV === 'production' && (!configured || configured.length < 16)) {
+    throw new Error('[security] META_ENCRYPTION_KEY (minimum 16 characters) is required in production.');
+  }
   const raw =
-    process.env.META_ENCRYPTION_KEY ||
-    process.env.JWT_SECRET ||
-    'dezine-street-dev-meta-encryption-key-change-in-prod';
+    configured ||
+    (process.env.NODE_ENV !== 'production'
+      ? (process.env.JWT_SECRET || 'dezine-street-dev-meta-encryption-key')
+      : '');
   return crypto.createHash('sha256').update(String(raw)).digest();
 }
 

@@ -34,7 +34,7 @@ export default function TopNav({
 
         <div className="breadcrumbs">
           <span className="breadcrumb-prefix" style={{ color: 'var(--bronze)', fontWeight: 700 }}>
-            {user?.role === 'CUSTOMER' ? 'Client Portal' : 'Studio ERP'}
+            {user?.role === 'CUSTOMER' || user?.role === 'CLIENT' ? 'Client Portal' : 'Studio ERP'}
           </span>
           <span className="breadcrumb-prefix">/</span>
           <strong style={{ whiteSpace: 'nowrap' }}>{activeNav}</strong>

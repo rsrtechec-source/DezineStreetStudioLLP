@@ -1,6 +1,12 @@
+databases:
+  - name: dezinestreet-db
+    plan: free
+    databaseName: dezinestreet_erp
+    user: dezinestreet_user
+
 services:
   - type: web
-    name: aura-interiors
+    name: dezinestreetstudiollp
     runtime: node
     plan: free
     buildCommand: npm run build
@@ -10,6 +16,28 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        value: file:./dev.db
+        fromDatabase:
+          name: dezinestreet-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: META_ENCRYPTION_KEY
+        generateValue: true
+      - key: META_WEBHOOK_VERIFY_TOKEN
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_REDIRECT_URI
+        sync: false
+      - key: META_GRAPH_API_VERSION
+        value: v22.0

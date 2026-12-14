@@ -82,8 +82,11 @@ router.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
-  const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN || 'dezine-street-meta-verify';
+  const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN || (process.env.NODE_ENV !== 'production' ? 'dezine-street-meta-verify' : '');
 
+  if (!verifyToken) {
+    return res.status(503).json({ message: 'Meta webhook verify token is not configured.' });
+  }
   if (mode === 'subscribe' && token === verifyToken && challenge) {
     return res.status(200).send(String(challenge));
   }

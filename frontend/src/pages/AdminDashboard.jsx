@@ -1,12 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   FolderKanban, Users, Compass, Calculator, DollarSign, Plus, RefreshCw,
   LayoutGrid, List, Search, Bot, AlertTriangle, FileText, UserPlus, Briefcase,
-  Calendar, ArrowRight, Shield, CheckCircle2, Layers
+  ArrowRight, Shield, CheckCircle2, Calendar, TrendingUp
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
-  PieChart, Pie, Cell
+  PieChart, Pie, Cell, AreaChart, Area, Legend
 } from 'recharts';
 import { PageHeader, StatCard, StatusBadge, formatINR } from '../components/UI';
 
@@ -17,7 +17,23 @@ const PROJECT_THUMBS = [
   '/images/luxury-bedroom.jpg'
 ];
 
-const PIE_COLORS = ['#F36B32', '#FF9D25', '#2A6F4E', '#B89A70'];
+const PIE_COLORS = ['#8D89F0', '#F5869E', '#2A6F4E', '#635ED6', '#2D5D8A'];
+
+const DATE_RANGES = [
+  { id: 'all', label: 'All Time' },
+  { id: '7d', label: '7 Days' },
+  { id: '30d', label: '30 Days' },
+  { id: '90d', label: '90 Days' },
+  { id: '1y', label: '1 Year' }
+];
+
+function EmptyChart({ message = 'No records match the selected date range.' }) {
+  return (
+    <div style={{ height: '100%', minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-subtle)', fontSize: 12.5, textAlign: 'center', padding: 16, background: 'var(--ivory)', borderRadius: 10 }}>
+      {message}
+    </div>
+  );
+}
 
 export default function AdminDashboard({
   data = { metrics: {}, charts: {}, projects: [], lowStockMaterials: [], auditLogs: [] },
@@ -32,22 +48,68 @@ export default function AdminDashboard({
   const [viewMode, setViewMode] = useState('table');
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [studioTab, setStudioTab] = useState('Design'); // Design | Quotation | Work Order | Execution
+  const [studioTab, setStudioTab] = useState('Design');
+
+  // Unified Date Range Filter state
+  const [dateRange, setDateRange] = useState('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [filteredDash, setFilteredDash] = useState(null);
+  const [loadingFilter, setLoadingFilter] = useState(false);
+  const [apiError, setApiError] = useState('');
+
   const [erpLive, setErpLive] = useState({ crm: null, workOrders: [], quotations: [], siteVisits: [] });
+
+  const fetchFilteredDashboard = useCallback(async (rangeVal, fromVal, toVal) => {
+    if (!api) return;
+    if (rangeVal === 'all' && !fromVal && !toVal) {
+      setFilteredDash(null);
+      setApiError('');
+      return;
+    }
+    setLoadingFilter(true);
+    setApiError('');
+    try {
+      const qs = new URLSearchParams();
+      if (rangeVal) qs.set('range', rangeVal);
+      if (fromVal) qs.set('from', fromVal);
+      if (toVal) qs.set('to', toVal);
+      const res = await api(`/api/dashboard?${qs.toString()}`);
+      setFilteredDash(res);
+    } catch (err) {
+      setApiError(err.message || 'Failed to load filtered analytics');
+    } finally {
+      setLoadingFilter(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    fetchFilteredDashboard(dateRange, customFrom, customTo);
+  }, [dateRange, customFrom, customTo, fetchFilteredDashboard]);
 
   useEffect(() => {
     if (!api) return;
+    let cancelled = false;
     Promise.all([
       api('/api/crm/analytics').catch(() => null),
       api('/api/work-orders').catch(() => []),
       api('/api/quotations').catch(() => []),
       api('/api/crm/site-visits').catch(() => [])
     ]).then(([crm, workOrders, quotations, siteVisits]) => {
-      setErpLive({ crm, workOrders: workOrders || [], quotations: quotations || [], siteVisits: siteVisits || [] });
+      if (!cancelled) {
+        setErpLive({
+          crm,
+          workOrders: Array.isArray(workOrders) ? workOrders : [],
+          quotations: Array.isArray(quotations) ? quotations : [],
+          siteVisits: Array.isArray(siteVisits) ? siteVisits : []
+        });
+      }
     });
+    return () => { cancelled = true; };
   }, [api, data?.projects?.length]);
 
-  const { metrics = {}, charts = {}, projects = [], lowStockMaterials = [], auditLogs = [] } = data;
+  const activeData = filteredDash || data;
+  const { metrics = {}, charts = {}, projects = [], lowStockMaterials = [], auditLogs = [] } = activeData;
 
   const filteredProjects = projects.filter((p) => {
     const q = search.trim().toLowerCase();
@@ -62,28 +124,39 @@ export default function AdminDashboard({
     return matchesSearch && matchesStatus;
   });
 
-  const stageCounts = erpLive.crm?.byStage || [];
-  const countStage = (names) => stageCounts.filter((s) => names.includes(s.stage)).reduce((sum, s) => sum + s.count, 0);
+  const leadFunnel = charts.leadFunnelChart || [];
+  const getFunnelCount = (stageLabel) => leadFunnel.find((f) => f.stage === stageLabel)?.count ?? 0;
+
   const pipelineFunnel = [
-    { label: 'New Leads', val: countStage(['NEW']), bg: '#111111', color: '#FFD23F' },
-    { label: 'Contacted & Visits', val: countStage(['CONTACTED', 'SITE_VISIT', 'SITE_VISIT_SCHEDULED', 'SITE_VISIT_COMPLETED']), bg: '#242321', color: '#FFFFFF' },
-    { label: 'Qualified & Quoted', val: countStage(['QUALIFIED', 'QUOTATION_SENT', 'NEGOTIATION']), bg: '#F36B32', color: '#111111' },
-    { label: 'Won / Converted', val: countStage(['WON', 'CONVERTED']), bg: '#FF9D25', color: '#111111' }
+    { label: 'New Leads', val: getFunnelCount('New'), bg: '#22203A', color: '#E9E8F8' },
+    { label: 'Contacted & Visits', val: getFunnelCount('Contacted & Visits'), bg: '#322F52', color: '#FFFFFF' },
+    { label: 'Qualified & Quoted', val: getFunnelCount('Qualified & Quoted'), bg: '#8D89F0', color: '#181726' },
+    { label: 'Won / Converted', val: getFunnelCount('Won / Converted'), bg: '#F5869E', color: '#181726' }
   ];
 
   const onTrackCount = projects.filter((p) => (p.progressPct || 0) >= 35 && !['COMPLETED', 'HANDOVER'].includes(p.status)).length;
   const completedCount = projects.filter((p) => ['COMPLETED', 'HANDOVER'].includes(p.status)).length;
   const earlyStageCount = Math.max(0, projects.length - onTrackCount - completedCount);
   const donutData = [
-    { name: 'Active Execution', value: onTrackCount || 1 },
+    { name: 'Active Execution', value: onTrackCount },
     { name: 'Early Design/Est', value: earlyStageCount },
     { name: 'Completed/Handover', value: completedCount }
   ].filter((d) => d.value > 0);
 
-  const activeWorkOrders = erpLive.workOrders;
+  const revenueTrends = charts.revenueTrendsChart || [];
+  const budgetVsActual = charts.budgetVsActualChart || [];
+  const workOrderStatus = charts.workOrderStatusChart || [];
+
+  const totalWos = metrics.workOrders ?? erpLive.workOrders.length;
+  const totalQuotes = metrics.quotations ?? metrics.proposals ?? erpLive.quotations.length;
   const latestQuotation = erpLive.quotations[0];
-  const latestWorkOrder = activeWorkOrders[0];
+  const latestWorkOrder = erpLive.workOrders[0];
   const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+  const handleRefreshAll = () => {
+    if (onRefresh) onRefresh();
+    fetchFilteredDashboard(dateRange, customFrom, customTo);
+  };
 
   return (
     <div className="ds-fade-in">
@@ -92,43 +165,111 @@ export default function AdminDashboard({
         subtitle={`DEZINE STREET Command Center · ${todayLabel} · ${user?.role?.replace(/_/g, ' ')}`}
         actions={
           <>
-            <button className="btn btn-secondary btn-sm" onClick={onRefresh}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleRefreshAll}>
               <RefreshCw size={14} /> Refresh
             </button>
-            <button className="btn btn-secondary btn-sm" onClick={onOpenCreateCustomer}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenCreateCustomer}>
               <UserPlus size={14} /> Add Customer
             </button>
-            <button className="btn btn-gradient btn-sm" onClick={onOpenCreateProject}>
+            <button type="button" className="btn btn-gradient btn-sm" onClick={onOpenCreateProject}>
               <Plus size={14} /> New Project
             </button>
           </>
         }
       />
 
-      {/* Quick Actions Bar */}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 22 }}>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Leads')}><UserPlus size={14} /> CRM Pipeline ({metrics.leads || 0})</button>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('2D Designer')}><Compass size={14} /> 2D Design Studio</button>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('BOQ & BOM')}><Calculator size={14} /> BOQ & BOM</button>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Proposals')}><FileText size={14} /> Quotations ({metrics.pendingProposals || 0})</button>
-        <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Work Orders')}><Briefcase size={14} /> Work Orders ({activeWorkOrders.length})</button>
-        <button className="btn btn-gradient btn-sm" onClick={() => onNavigate('AI Assistant')}><Bot size={14} /> AI Studio Concierge</button>
+      {/* Unified Command Center Date Range Filter Bar */}
+      <div className="card" style={{ padding: '12px 16px', marginBottom: 18, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }} data-testid="command-center-filter-bar">
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Calendar size={14} style={{ color: 'var(--bronze-dark)' }} />
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-subtle)', marginRight: 4 }}>DATE RANGE:</span>
+          {DATE_RANGES.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              data-testid={`dash-range-${r.id}`}
+              className={`btn btn-sm ${dateRange === r.id && !customFrom && !customTo ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ height: 28, fontSize: 11.5, padding: '0 10px' }}
+              onClick={() => {
+                setCustomFrom('');
+                setCustomTo('');
+                setDateRange(r.id);
+              }}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            type="date"
+            aria-label="Filter from date"
+            className="form-input"
+            style={{ width: 138, height: 30, fontSize: 12, padding: '0 8px' }}
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+          />
+          <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>to</span>
+          <input
+            type="date"
+            aria-label="Filter to date"
+            className="form-input"
+            style={{ width: 138, height: 30, fontSize: 12, padding: '0 8px' }}
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+          />
+          {(customFrom || customTo || dateRange !== 'all') && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ height: 28, fontSize: 11.5 }}
+              onClick={() => {
+                setCustomFrom('');
+                setCustomTo('');
+                setDateRange('all');
+              }}
+            >
+              Reset
+            </button>
+          )}
+          {loadingFilter && <span style={{ fontSize: 11.5, color: 'var(--bronze-dark)', fontWeight: 600 }}>Updating...</span>}
+        </div>
       </div>
 
-      {/* Top 4 Live KPIs */}
-      <div className="stats-grid">
+      {apiError && (
+        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span><strong>Analytics Error:</strong> {apiError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleRefreshAll}>Retry</button>
+        </div>
+      )}
+
+      {/* Quick Actions Bar */}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Leads')}><UserPlus size={14} /> CRM Pipeline ({metrics.leads || 0})</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('2D Designer')}><Compass size={14} /> 2D Design Studio</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('3D Visualization')}><TrendingUp size={14} /> 3D PBR Studio</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('BOQ & BOM')}><Calculator size={14} /> BOQ & BOM</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Proposals')}><FileText size={14} /> Quotations ({totalQuotes})</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Work Orders')}><Briefcase size={14} /> Work Orders ({totalWos})</button>
+        <button type="button" className="btn btn-gradient btn-sm" onClick={() => onNavigate('Analytics')}><TrendingUp size={14} /> Full Analytics</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('AI Assistant')}><Bot size={14} /> AI Studio Concierge</button>
+      </div>
+
+      {/* Top Live KPI Cards covering all 9 Command Center KPIs */}
+      <div className="stats-grid" data-testid="command-center-kpis">
         <StatCard
           label="Total Leads & Customers"
-          value={`${metrics.leads || 0} / ${metrics.customers || 0}`}
-          meta={`${erpLive.crm?.conversionRate ?? 0}% lead conversion rate`}
+          value={`${metrics.leads ?? 0} / ${metrics.customers ?? 0}`}
+          meta={`${metrics.leadConversionRate ?? erpLive.crm?.conversionRate ?? 0}% lead conversion rate`}
           icon={Users}
           accent="bronze"
           onClick={() => onNavigate('Leads')}
         />
         <StatCard
-          label="Active Projects"
-          value={metrics.activeProjects ?? projects.length}
-          meta={`${metrics.projects || 0} total · ${metrics.completedProjects || 0} completed`}
+          label="Active & Completed Projects"
+          value={`${metrics.activeProjects ?? 0} Active`}
+          meta={`${metrics.projects ?? 0} total · ${metrics.completedProjects ?? 0} completed`}
           icon={FolderKanban}
           accent="sage"
           onClick={() => onNavigate('Projects')}
@@ -141,39 +282,41 @@ export default function AdminDashboard({
           onClick={() => onNavigate('Payments')}
         />
         <StatCard
-          label="Work Orders & Quotations"
-          value={`${activeWorkOrders.length} WOs`}
-          meta={`Pipeline: ${formatINR(metrics.totalBudget || 0)}`}
+          label="Quotations & Work Orders"
+          value={`${totalQuotes} Q / ${totalWos} WO`}
+          meta={`${metrics.approvedProposals ?? 0} approved · Pipeline ${formatINR(metrics.totalBudget || 0)}`}
           icon={Briefcase}
           onClick={() => onNavigate('Work Orders')}
         />
       </div>
 
-      {/* Lead Pipeline Funnel + Project Progress Donut + Upcoming Site Visits */}
+      {/* Row 1 Charts: Lead Conversion Funnel + Project Progress Donut + Upcoming Site Visits */}
       <div className="grid-12" style={{ marginBottom: 24 }}>
         <div className="col-5 card">
           <div className="card-header">
-            <h3 className="card-title">Lead Pipeline</h3>
-            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Leads')}>View All →</button>
+            <h3 className="card-title">Lead Conversion Funnel & Project Status</h3>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Leads')}>View All →</button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 16 }}>
             {pipelineFunnel.map((st) => (
-              <div key={st.label} style={{ background: st.bg, color: st.color, padding: '14px 10px', borderRadius: 10, textAlign: 'center' }}>
-                <div className="num" style={{ fontSize: 22, fontWeight: 800 }}>{st.val}</div>
-                <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>{st.label}</div>
+              <div key={st.label} style={{ background: st.bg, color: st.color, padding: '12px 8px', borderRadius: 10, textAlign: 'center' }}>
+                <div className="num" style={{ fontSize: 20, fontWeight: 800 }}>{st.val}</div>
+                <div style={{ fontSize: 10.5, fontWeight: 600, opacity: 0.9 }}>{st.label}</div>
               </div>
             ))}
           </div>
           <div style={{ height: 155 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={charts.stageChart || []} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E8E5DE" />
-                <XAxis dataKey="stage" tick={{ fontSize: 10, fill: '#585751' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#585751' }} />
-                <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E8E5DE' }} />
-                <Bar dataKey="count" fill="#F36B32" radius={[5, 5, 0, 0]} name="Projects" />
-              </BarChart>
-            </ResponsiveContainer>
+            {(charts.stageChart || []).length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={charts.stageChart} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E5DE" />
+                  <XAxis dataKey="stage" tick={{ fontSize: 10, fill: '#585751' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#585751' }} />
+                  <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #E8E5DE' }} />
+                  <Bar dataKey="count" fill="#8D89F0" radius={[5, 5, 0, 0]} name="Projects" />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : <EmptyChart message="No projects in this date range." />}
           </div>
         </div>
 
@@ -182,14 +325,16 @@ export default function AdminDashboard({
             <h3 className="card-title">Project Progress</h3>
           </div>
           <div style={{ height: 165 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={42} outerRadius={66} paddingAngle={3}>
-                  {donutData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+            {donutData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={donutData} dataKey="value" nameKey="name" innerRadius={42} outerRadius={66} paddingAngle={3}>
+                    {donutData.map((d, i) => <Cell key={d.name} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : <EmptyChart message="No project progress data." />}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
             {donutData.map((d, i) => (
@@ -207,10 +352,10 @@ export default function AdminDashboard({
         <div className="col-4 card">
           <div className="card-header">
             <h3 className="card-title">Upcoming Site Visits & Alerts</h3>
-            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Site Visits')}>Schedule →</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Site Visits')}>Schedule →</button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {erpLive.siteVisits.slice(0, 3).map((sv) => (
+            {erpLive.siteVisits.length > 0 ? erpLive.siteVisits.slice(0, 3).map((sv) => (
               <div key={sv.id} style={{ padding: 10, background: 'var(--ivory)', borderRadius: 10, fontSize: 12.5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <strong>{sv.lead?.name || sv.project?.name || sv.visitNumber}</strong>
@@ -218,7 +363,7 @@ export default function AdminDashboard({
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>{sv.scheduledAt} · {sv.address}</div>
               </div>
-            ))}
+            )) : <div style={{ fontSize: 12.5, color: 'var(--text-subtle)', padding: 10, background: 'var(--ivory)', borderRadius: 10 }}>No site visits scheduled.</div>}
             {lowStockMaterials.length > 0 && (
               <div style={{ padding: 10, borderRadius: 10, background: 'var(--warning-bg)', fontSize: 12 }}>
                 <strong style={{ color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -230,15 +375,79 @@ export default function AdminDashboard({
         </div>
       </div>
 
-      {/* Reference-Inspired Recent Projects + Interactive Design/Quotation/WO Widget */}
+      {/* Row 2 Unified Executive Charts: Revenue Trends + Budget vs Actual + Work Order Status */}
+      <div className="grid-12" style={{ marginBottom: 24 }}>
+        <div className="col-4 card">
+          <div className="card-header">
+            <h3 className="card-title">Revenue Trends (₹)</h3>
+          </div>
+          <div style={{ height: 190 }}>
+            {revenueTrends.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={revenueTrends} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E5DE" />
+                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip formatter={(v) => formatINR(v)} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Area type="monotone" dataKey="collected" stroke="#2A6F4E" fill="#EBF5EF" name="Collected" />
+                  <Area type="monotone" dataKey="outstanding" stroke="#F5869E" fill="#E9E8F8" name="Outstanding" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : <EmptyChart message="No invoice revenue in this period." />}
+          </div>
+        </div>
+
+        <div className="col-4 card">
+          <div className="card-header">
+            <h3 className="card-title">Budget vs Actual Cost (₹)</h3>
+          </div>
+          <div style={{ height: 190 }}>
+            {budgetVsActual.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={budgetVsActual} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E5DE" />
+                  <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip formatter={(v) => formatINR(v)} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Bar dataKey="budget" fill="#22203A" radius={[4, 4, 0, 0]} name="Budget" />
+                  <Bar dataKey="actualCost" fill="#F5869E" radius={[4, 4, 0, 0]} name="Actual Cost" />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : <EmptyChart message="No budget records in this period." />}
+          </div>
+        </div>
+
+        <div className="col-4 card">
+          <div className="card-header">
+            <h3 className="card-title">Work Order Status</h3>
+          </div>
+          <div style={{ height: 190 }}>
+            {workOrderStatus.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={workOrderStatus} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E5DE" />
+                  <XAxis dataKey="status" tick={{ fontSize: 10 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                  <Tooltip />
+                  <Bar dataKey="count" fill="#B89A70" radius={[4, 4, 0, 0]} name="Work Orders" />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : <EmptyChart message="No work orders in this period." />}
+          </div>
+        </div>
+      </div>
+
+      {/* Recent Projects + Interactive Design/Quotation/WO Widget */}
       <div className="grid-12" style={{ marginBottom: 24 }}>
         <div className="col-5 card">
           <div className="card-header">
             <h3 className="card-title">Recent Projects</h3>
-            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Projects')}>View All →</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Projects')}>View All →</button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {projects.slice(0, 3).map((p, idx) => (
+            {projects.length > 0 ? projects.slice(0, 3).map((p, idx) => (
               <div key={p.id} className="ds-card-hover" style={{ display: 'flex', gap: 12, padding: 12, borderRadius: 12, border: '1px solid var(--border)', background: 'var(--ivory)', alignItems: 'center' }}>
                 <img
                   src={PROJECT_THUMBS[idx % PROJECT_THUMBS.length]}
@@ -258,13 +467,13 @@ export default function AdminDashboard({
                       <div style={{ width: `${p.progressPct || 0}%`, height: '100%', background: 'var(--ds-gradient)' }} />
                     </div>
                     <span className="num" style={{ fontSize: 11.5, fontWeight: 700 }}>{p.progressPct || 0}%</span>
-                    <button className="btn btn-secondary btn-sm" style={{ padding: '4px 9px', fontSize: 11 }} onClick={() => onOpenProject(p)}>
+                    <button type="button" className="btn btn-secondary btn-sm" style={{ padding: '4px 9px', fontSize: 11 }} onClick={() => onOpenProject(p)}>
                       Track →
                     </button>
                   </div>
                 </div>
               </div>
-            ))}
+            )) : <EmptyChart message="No projects found in the selected date range." />}
           </div>
         </div>
 
@@ -273,12 +482,12 @@ export default function AdminDashboard({
           <div className="card-header" style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {['Design', 'Quotation', 'Work Order', 'Execution'].map((t) => (
-                <button key={t} className={`tab-btn ${studioTab === t ? 'active' : ''}`} onClick={() => setStudioTab(t)}>
+                <button key={t} type="button" className={`tab-btn ${studioTab === t ? 'active' : ''}`} onClick={() => setStudioTab(t)}>
                   {t}
                 </button>
               ))}
             </div>
-            <button className="btn btn-gradient btn-sm" onClick={() => onNavigate(studioTab === 'Design' ? '2D Designer' : studioTab === 'Quotation' ? 'Proposals' : studioTab === 'Work Order' ? 'Work Orders' : 'Work Execution')}>
+            <button type="button" className="btn btn-gradient btn-sm" onClick={() => onNavigate(studioTab === 'Design' ? '3D Visualization' : studioTab === 'Quotation' ? 'Proposals' : studioTab === 'Work Order' ? 'Work Orders' : 'Work Execution')}>
               Open Full Module <ArrowRight size={13} />
             </button>
           </div>
@@ -289,8 +498,8 @@ export default function AdminDashboard({
                 <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', height: 220 }}>
                   <img src="/images/modular-kitchen.jpg" alt="Studio 3D Design Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   <div style={{ position: 'absolute', bottom: 10, left: 10, display: 'flex', gap: 6 }}>
-                    <button className="btn btn-sm" style={{ background: '#111111', color: '#FFD23F', fontSize: 11 }} onClick={() => onNavigate('2D Designer')}>2D Planner</button>
-                    <button className="btn btn-gradient btn-sm" style={{ fontSize: 11 }} onClick={() => onNavigate('3D Visualization')}>3D View</button>
+                    <button type="button" className="btn btn-sm" style={{ background: '#22203A', color: '#E9E8F8', fontSize: 11 }} onClick={() => onNavigate('2D Designer')}>2D Planner</button>
+                    <button type="button" className="btn btn-gradient btn-sm" style={{ fontSize: 11 }} onClick={() => onNavigate('3D Visualization')}>3D View</button>
                   </div>
                 </div>
               </div>
@@ -300,7 +509,7 @@ export default function AdminDashboard({
                   <table className="data-table">
                     <thead><tr><th>Material</th><th>Stock</th><th>Unit Rate</th></tr></thead>
                     <tbody>
-                      {lowStockMaterials.slice(0, 3).concat(data.projects?.[0]?.rooms ? [] : []).slice(0, 3).map((m) => (
+                      {lowStockMaterials.slice(0, 3).map((m) => (
                         <tr key={m.id}><td>{m.name}</td><td className="num">{m.stockQty} {m.unit}</td><td className="num">{formatINR(m.unitPrice)}</td></tr>
                       ))}
                       {!lowStockMaterials.length && (
@@ -325,7 +534,7 @@ export default function AdminDashboard({
                     <StatusBadge status={latestQuotation.status} />
                   </div>
                   <h4 style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{latestQuotation.title}</h4>
-                  <div className="num" style={{ fontSize: 22, fontWeight: 800, color: '#F36B32', marginBottom: 8 }}>{formatINR(latestQuotation.amount)}</div>
+                  <div className="num" style={{ fontSize: 22, fontWeight: 800, color: '#635ED6', marginBottom: 8 }}>{formatINR(latestQuotation.amount)}</div>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>{latestQuotation.scopeSummary}</p>
                 </>
               ) : <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>No quotations created yet.</p>}
@@ -352,21 +561,21 @@ export default function AdminDashboard({
 
           {studioTab === 'Execution' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {auditLogs.slice(0, 4).map((log) => (
+              {auditLogs.length > 0 ? auditLogs.slice(0, 4).map((log) => (
                 <div key={log.id} style={{ padding: 10, background: 'var(--ivory)', borderRadius: 10, fontSize: 12.5, display: 'flex', justifyContent: 'space-between' }}>
                   <span><strong>{log.action.replace(/_/g, ' ')}</strong> — {log.details || log.entity}</span>
                   <span style={{ color: 'var(--text-subtle)', fontSize: 11 }}>{String(log.createdAt).slice(0, 10)}</span>
                 </div>
-              ))}
+              )) : <p style={{ fontSize: 13, color: 'var(--text-subtle)' }}>No recent audit activity.</p>}
             </div>
           )}
         </div>
       </div>
 
-      {/* Bottom Summary Row: Quotation Summary + Work Orders + Role Access Overview */}
+      {/* Bottom Summary Row */}
       <div className="grid-12" style={{ marginBottom: 24 }}>
         <div className="col-4 card">
-          <div className="card-header"><h3 className="card-title">Quotation Summary</h3><button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Proposals')}>View All →</button></div>
+          <div className="card-header"><h3 className="card-title">Quotation Summary</h3><button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Proposals')}>View All →</button></div>
           {latestQuotation ? (
             <div>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>{latestQuotation.title}</div>
@@ -377,7 +586,7 @@ export default function AdminDashboard({
         </div>
 
         <div className="col-4 card">
-          <div className="card-header"><h3 className="card-title">Work Orders</h3><button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Work Orders')}>View All →</button></div>
+          <div className="card-header"><h3 className="card-title">Work Orders</h3><button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Work Orders')}>View All →</button></div>
           {latestWorkOrder ? (
             <div>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>{latestWorkOrder.workOrderNumber}</div>
@@ -388,7 +597,7 @@ export default function AdminDashboard({
         </div>
 
         <div className="col-4 card">
-          <div className="card-header"><h3 className="card-title">Role Access Overview</h3><button className="btn btn-secondary btn-sm" onClick={() => onNavigate('Users & Roles')}>Manage Roles →</button></div>
+          <div className="card-header"><h3 className="card-title">Role Access Overview</h3><button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('Users & Roles')}>Manage Roles →</button></div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
             {[
               { label: 'Super Admin', bg: '#FBF4E8', color: '#9B7847' },
@@ -427,13 +636,15 @@ export default function AdminDashboard({
               <option value="COMPLETED">Completed</option>
             </select>
             <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-              <button className="btn-icon" style={{ border: 'none', borderRadius: 0, width: 34, height: 34, background: viewMode === 'table' ? 'var(--light-grey)' : 'var(--white)' }} onClick={() => setViewMode('table')}><List size={15} /></button>
-              <button className="btn-icon" style={{ border: 'none', borderRadius: 0, width: 34, height: 34, background: viewMode === 'grid' ? 'var(--light-grey)' : 'var(--white)' }} onClick={() => setViewMode('grid')}><LayoutGrid size={15} /></button>
+              <button type="button" className="btn-icon" style={{ border: 'none', borderRadius: 0, width: 34, height: 34, background: viewMode === 'table' ? 'var(--light-grey)' : 'var(--white)' }} onClick={() => setViewMode('table')}><List size={15} /></button>
+              <button type="button" className="btn-icon" style={{ border: 'none', borderRadius: 0, width: 34, height: 34, background: viewMode === 'grid' ? 'var(--light-grey)' : 'var(--white)' }} onClick={() => setViewMode('grid')}><LayoutGrid size={15} /></button>
             </div>
           </div>
         </div>
 
-        {viewMode === 'table' ? (
+        {filteredProjects.length === 0 ? (
+          <EmptyChart message="No projects match your current search or stage filter." />
+        ) : viewMode === 'table' ? (
           <div className="table-container">
             <table className="data-table">
               <thead>
@@ -454,7 +665,7 @@ export default function AdminDashboard({
                     </td>
                     <td><StatusBadge status={p.status} /></td>
                     <td style={{ textAlign: 'right' }}>
-                      <button className="btn btn-secondary btn-sm" onClick={() => onOpenProject(p)}>Open Workspace →</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenProject(p)}>Open Workspace →</button>
                     </td>
                   </tr>
                 ))}
@@ -475,7 +686,7 @@ export default function AdminDashboard({
                   <span>Budget: <strong className="num">{formatINR(p.budget)}</strong></span>
                   <span>Progress: <strong>{p.progressPct || 0}%</strong></span>
                 </div>
-                <button className="btn btn-gradient btn-sm" style={{ width: '100%' }} onClick={() => onOpenProject(p)}>Open Studio →</button>
+                <button type="button" className="btn btn-gradient btn-sm" style={{ width: '100%' }} onClick={() => onOpenProject(p)}>Open Studio →</button>
               </div>
             ))}
           </div>

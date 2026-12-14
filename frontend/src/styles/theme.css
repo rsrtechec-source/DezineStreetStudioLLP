@@ -3,30 +3,33 @@
   --font-heading: 'Manrope', 'Inter', sans-serif;
   --font-serif: 'DM Serif Display', Georgia, serif;
 
-  /* DEZINE STREET Official Brand Colour System */
-  --ds-gradient: linear-gradient(135deg, #F36B32 0%, #FF9D25 52%, #FFD23F 100%);
-  --ds-orange: #F36B32;
-  --ds-amber: #FF9D25;
-  --ds-gold: #FFD23F;
-  --dark: #111111;
-  --ivory: #F7F5F0;
+  /* DEZINE STREET Colour System — Powder Blue, Soft Lavender White & Warm Sunset Peach */
+  --ds-powder: #8D89F0;
+  --ds-lavender: #E9E8F8;
+  --ds-peach: #F5869E;
+  --ds-gradient: linear-gradient(135deg, #8D89F0 0%, #C487CB 52%, #F5869E 100%);
+  --ds-orange: #8D89F0;
+  --ds-amber: #F5869E;
+  --ds-gold: #E9E8F8;
+  --dark: #181726;
+  --ivory: #E9E8F8;
   --white: #FFFFFF;
-  --charcoal: #242321;
-  --charcoal-deep: #111111;
-  --bronze: #B89A70;
-  --bronze-dark: #9B7847;
-  --bronze-soft: #FBF4E8;
-  --taupe: #B8A995;
+  --charcoal: #22203A;
+  --charcoal-deep: #17152B;
+  --bronze: #8D89F0;
+  --bronze-dark: #635ED6;
+  --bronze-soft: #E9E8F8;
+  --taupe: #B5B2DC;
   --sage: #89917D;
   --sage-soft: #EFF2EC;
-  --border: #E8E5DE;
-  --border-strong: #D5D0C5;
-  --light-grey: #F1F0EC;
+  --border: #D5D2EE;
+  --border-strong: #C2BEE8;
+  --light-grey: #DFDDF4;
 
-  --text-main: #252522;
-  --text-muted: #585751;
-  --text-subtle: #78766E;
-  --text-light: #9A9890;
+  --text-main: #22203A;
+  --text-muted: #4E4B6E;
+  --text-subtle: #6E6B8E;
+  --text-light: #9390B2;
 
   --success: #2A6F4E;
   --success-bg: #EBF5EF;
@@ -34,13 +37,13 @@
   --warning-bg: #FDF4E6;
   --danger: #B43434;
   --danger-bg: #FDECEC;
-  --info: #2D5D8A;
-  --info-bg: #EDF4FA;
+  --info: #4D49B8;
+  --info-bg: #E9E8F8;
 
-  --shadow-xs: 0 1px 2px rgba(37, 37, 34, 0.04);
-  --shadow-sm: 0 2px 6px rgba(37, 37, 34, 0.05);
-  --shadow-md: 0 8px 20px rgba(37, 37, 34, 0.07);
-  --shadow-lg: 0 18px 40px rgba(37, 37, 34, 0.11);
+  --shadow-xs: 0 1px 2px rgba(34, 32, 58, 0.05);
+  --shadow-sm: 0 2px 6px rgba(34, 32, 58, 0.06);
+  --shadow-md: 0 8px 20px rgba(34, 32, 58, 0.09);
+  --shadow-lg: 0 18px 40px rgba(34, 32, 58, 0.14);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -200,14 +203,14 @@ html, body {
 }
 
 .nav-item.active {
-  background: rgba(168, 138, 99, 0.18);
+  background: rgba(141, 137, 240, 0.22);
   color: var(--white);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--bronze);
+  box-shadow: inset 3px 0 0 var(--ds-peach);
 }
 
 .nav-item.active svg {
-  color: var(--bronze);
+  color: var(--ds-peach);
 }
 
 .sidebar-footer {
@@ -591,7 +594,7 @@ html, body {
 }
 
 .data-table tbody tr:hover {
-  background: #FAF9F6;
+  background: #F4F3FC;
 }
 
 .data-table tbody tr:last-child td {
@@ -646,8 +649,8 @@ html, body {
 
 .form-input:focus, .form-select:focus, .form-textarea:focus {
   outline: none;
-  border-color: var(--bronze);
-  box-shadow: 0 0 0 3px rgba(168, 138, 99, 0.15);
+  border-color: var(--ds-powder);
+  box-shadow: 0 0 0 3px rgba(141, 137, 240, 0.2);
 }
 
 .tabs-nav {
@@ -889,7 +892,7 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(247, 245, 240, 0.92);
+  background: rgba(233, 232, 248, 0.92);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -933,9 +936,20 @@ html, body {
   .ds-logo-tagline { display: none; }
 }
 
+.sidebar-backdrop {
+  display: none;
+}
+
 @media (max-width: 860px) {
-  .sidebar { transform: translateX(-100%); }
-  .sidebar.mobile-open { transform: translateX(0); }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(17, 17, 17, 0.5);
+    z-index: 90;
+  }
+  .sidebar { transform: translateX(-100%); z-index: 95; }
+  .sidebar.mobile-open { transform: translateX(0); z-index: 95; }
   .main-content { margin-left: 0 !important; }
   .btn-icon.mobile-menu-btn { display: inline-flex; }
   .topbar { padding: 0 12px; gap: 8px; }
@@ -962,17 +976,17 @@ html, body {
 
 .btn-gradient {
   background: var(--ds-gradient);
-  color: #111111;
+  color: #181726;
   font-weight: 700;
   border: none;
-  box-shadow: 0 6px 20px rgba(243, 107, 50, 0.28);
+  box-shadow: 0 6px 20px rgba(141, 137, 240, 0.3);
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 
 .btn-gradient:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgba(243, 107, 50, 0.38);
-  filter: brightness(1.04);
+  box-shadow: 0 10px 26px rgba(245, 134, 158, 0.36);
+  filter: brightness(1.03);
 }
 
 .ds-card-hover {
@@ -982,7 +996,7 @@ html, body {
 .ds-card-hover:hover {
   transform: translateY(-3px);
   box-shadow: var(--shadow-lg);
-  border-color: rgba(243, 107, 50, 0.38);
+  border-color: rgba(141, 137, 240, 0.45);
 }
 
 .ds-img-zoom img {

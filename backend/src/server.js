@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -11,6 +12,13 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { auth, JWT_SECRET, recordAudit, accessibleProject, issueAuthToken, requirePermission, loadUserPermissionsPayload } from './middleware/auth.js';
+import {
+  createRateLimiter,
+  validateUploadPayload,
+  hashResetToken,
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature
+} from './middleware/security.js';
 import { STAFF_ROLES, isCustomerRole, makeDocNumber } from './utils/roles.js';
 import { normalizeEmail, normalizePhone, normalizeText, getIdempotentResult, setIdempotentResult } from './utils/normalize.js';
 import { seedRbacIfEmpty, checkUserPermission, buildProjectScopeWhere, buildLeadScopeWhere } from './services/rbacService.js';
@@ -30,22 +38,75 @@ import { seedIfEmpty } from '../prisma/seed.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, '..', 'uploads');
+const privateUploadsDir = path.join(__dirname, '..', 'private_uploads');
 const frontendDistDir = path.join(__dirname, '..', '..', 'frontend', 'dist');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+if (!fs.existsSync(privateUploadsDir)) fs.mkdirSync(privateUploadsDir, { recursive: true });
 
 const app = express();
 const prisma = new PrismaClient();
+const isProd = process.env.NODE_ENV === 'production';
 
-app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(',') || true }));
+app.set('trust proxy', 1);
+app.use(helmet({
+  contentSecurityPolicy: isProd ? {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'", 'https://api.openai.com', 'https://api.razorpay.com'],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'self'"]
+    }
+  } : false,
+  crossOriginResourcePolicy: { policy: 'same-origin' }
+}));
+
+const allowedOrigins = (process.env.CLIENT_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true); // Same-origin or server-to-server requests
+    if (!isProd) return callback(null, true);
+    if (allowedOrigins.includes(origin) || origin === process.env.RENDER_EXTERNAL_URL) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+  credentials: true
+}));
+
 app.use(express.json({
   limit: '15mb',
   verify: (req, _res, buf) => {
     req.rawBody = buf;
   }
 }));
-app.use(morgan('dev'));
-app.use('/uploads', express.static(uploadsDir));
+app.use(morgan(isProd ? 'combined' : 'dev'));
+// Security: private document uploads are NO LONGER exposed via unauthenticated public static /uploads.
+
+const loginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.LOGIN_RATE_LIMIT_MAX || (isProd ? 25 : 250)),
+  keyPrefix: 'auth_login',
+  message: 'Too many login attempts. Please wait 15 minutes before trying again.'
+});
+const resetLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.RESET_RATE_LIMIT_MAX || 8),
+  keyPrefix: 'auth_reset',
+  message: 'Too many password reset attempts. Please try again later.'
+});
+const publicEnquiryLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.ENQUIRY_RATE_LIMIT_MAX || 30),
+  keyPrefix: 'pub_enq',
+  message: 'Too many enquiries submitted. Please try again shortly.'
+});
 
 const safeUser = (u) => ({
   id: u.id,
@@ -66,7 +127,7 @@ const safeUser = (u) => ({
 // ── HEALTH & PUBLIC WEBSITE ENDPOINTS ──────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'aura-interiors-api', timestamp: new Date().toISOString() }));
 
-app.post('/api/public/enquiries', async (req, res) => {
+app.post('/api/public/enquiries', publicEnquiryLimiter, async (req, res) => {
   const preCleaned = {
     ...req.body,
     name: typeof req.body?.name === 'string' ? req.body.name.trim() : req.body?.name,
@@ -153,7 +214,7 @@ app.get('/api/public/packages', async (_req, res) => {
 });
 
 // ── AUTHENTICATION & ACCOUNT PROFILE ───────────────────────────────────────────
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const schema = z.object({
     email: z.string().email(),
     password: z.string().min(8),
@@ -180,49 +241,69 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  const token = issueAuthToken(user);
+  const token = issueAuthToken(user, Boolean(parsed.data.rememberMe));
   const permissions = await loadUserPermissionsPayload(user);
   await recordAudit(user.id, 'USER_LOGIN', 'User', user.id, `${user.role} signed in (${parsed.data.portal || 'direct'})`);
   res.json({ token, user: safeUser(user), permissions });
 });
 
-app.post('/api/auth/forgot-password', async (req, res) => {
+app.post('/api/auth/logout', auth(), async (req, res) => {
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: req.user.id }, data: { tokenVersion: { increment: 1 } } }),
+    prisma.userSession.updateMany({ where: { userId: req.user.id, sessionStatus: 'ACTIVE' }, data: { sessionStatus: 'REVOKED' } })
+  ]);
+  await recordAudit(req.user.id, 'USER_LOGOUT', 'User', req.user.id, 'Server-side session revoked on logout');
+  res.json({ message: 'Signed out cleanly.' });
+});
+
+app.post('/api/auth/forgot-password', resetLimiter, async (req, res) => {
   const parsed = z.object({ email: z.string().email() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: 'Enter a valid email address.' });
+  const genericMsg = 'If an account matches that email, password reset instructions have been issued.';
   const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() } });
   if (!user) {
-    return res.json({ message: 'If an account matches that email, reset instructions have been issued.' });
+    return res.json({ message: genericMsg });
   }
-  const resetToken = `RST-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  const tokenHash = hashResetToken(rawToken);
   await prisma.user.update({
     where: { id: user.id },
-    data: { resetToken, resetTokenExpires: new Date(Date.now() + 30 * 60 * 1000) }
+    data: { resetToken: tokenHash, resetTokenExpires: new Date(Date.now() + 30 * 60 * 1000) }
   });
-  await recordAudit(user.id, 'PASSWORD_RESET_REQUESTED', 'User', user.id, 'Issued password reset token');
+  await recordAudit(user.id, 'PASSWORD_RESET_REQUESTED', 'User', user.id, 'Issued hashed one-time password reset token');
   res.json({
-    message: 'Password reset token generated. Enter the token below to set a new password.',
-    ...(process.env.NODE_ENV !== 'production' ? { devResetToken: resetToken } : {})
+    message: genericMsg,
+    ...(!isProd && process.env.RETURN_DEV_RESET_TOKEN !== 'false' ? { devResetToken: rawToken } : {})
   });
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.post('/api/auth/reset-password', resetLimiter, async (req, res) => {
+  const normalizedBody = {
+    email: req.body?.email,
+    token: req.body?.token || req.body?.resetToken,
+    newPassword: req.body?.newPassword
+  };
   const parsed = z.object({
     email: z.string().email(),
-    token: z.string().min(4),
+    token: z.string().min(8),
     newPassword: z.string().min(8)
-  }).safeParse(req.body);
+  }).safeParse(normalizedBody);
   if (!parsed.success) return res.status(400).json({ message: 'Email, reset token, and new password (min 8 chars) are required.' });
 
   const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() } });
-  if (!user || user.resetToken !== parsed.data.token || !user.resetTokenExpires || user.resetTokenExpires < new Date()) {
+  const providedHash = hashResetToken(parsed.data.token.trim());
+  if (!user || !user.resetToken || user.resetToken !== providedHash || !user.resetTokenExpires || user.resetTokenExpires < new Date()) {
     return res.status(400).json({ message: 'Invalid or expired password reset token.' });
   }
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash, resetToken: null, resetTokenExpires: null }
-  });
-  await recordAudit(user.id, 'PASSWORD_RESET_COMPLETED', 'User', user.id, 'Password updated via reset token');
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, resetToken: null, resetTokenExpires: null, tokenVersion: { increment: 1 } }
+    }),
+    prisma.userSession.updateMany({ where: { userId: user.id, sessionStatus: 'ACTIVE' }, data: { sessionStatus: 'REVOKED' } })
+  ]);
+  await recordAudit(user.id, 'PASSWORD_RESET_COMPLETED', 'User', user.id, 'Password updated and old sessions revoked');
   res.json({ message: 'Password has been reset successfully. You can now sign in.' });
 });
 
@@ -234,9 +315,12 @@ app.put('/api/auth/password', auth(), async (req, res) => {
     return res.status(401).json({ message: 'Current password is incorrect.' });
   }
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
-  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
-  await recordAudit(user.id, 'PASSWORD_CHANGED', 'User', user.id, 'User changed password');
-  res.json({ message: 'Password updated successfully.' });
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { passwordHash, tokenVersion: { increment: 1 } } }),
+    prisma.userSession.updateMany({ where: { userId: user.id, sessionStatus: 'ACTIVE' }, data: { sessionStatus: 'REVOKED' } })
+  ]);
+  await recordAudit(user.id, 'PASSWORD_CHANGED', 'User', user.id, 'User changed password and rotated tokenVersion');
+  res.json({ message: 'Password updated successfully. Please sign in with your new password.', requireRelogin: true });
 });
 
 app.post('/api/auth/register', async (req, res) => {
@@ -265,9 +349,10 @@ app.post('/api/auth/register', async (req, res) => {
     }
   });
 
-  const token = jwt.sign({ sub: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
+  const token = issueAuthToken(user, false);
+  const permissions = await loadUserPermissionsPayload(user);
   await recordAudit(user.id, 'CUSTOMER_REGISTERED', 'User', user.id, 'Self-registered via Customer Portal');
-  res.status(201).json({ token, user: safeUser(user) });
+  res.status(201).json({ token, user: safeUser(user), permissions });
 });
 
 app.get('/api/auth/me', auth(), async (req, res) => {
@@ -285,7 +370,42 @@ app.put('/api/auth/profile', auth(), async (req, res) => {
 
 // ── DASHBOARD & REAL-TIME DATABASE ANALYTICS ───────────────────────────────────
 app.get('/api/dashboard', auth(), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const isCustomer = isCustomerRole(req.user.role);
+  const range = String(req.query.range || 'all').toLowerCase();
+  const fromParam = req.query.from ? new Date(String(req.query.from)) : null;
+  const toParam = req.query.to ? new Date(String(req.query.to)) : null;
+
+  let dateStart = null;
+  let dateEnd = null;
+  const now = new Date();
+  if (fromParam && !Number.isNaN(fromParam.getTime())) {
+    dateStart = new Date(fromParam);
+    dateStart.setHours(0, 0, 0, 0);
+  } else if (range === '7d') {
+    dateStart = new Date(now.getTime() - 7 * 86400000);
+  } else if (range === '30d') {
+    dateStart = new Date(now.getTime() - 30 * 86400000);
+  } else if (range === '90d') {
+    dateStart = new Date(now.getTime() - 90 * 86400000);
+  } else if (range === '1y') {
+    dateStart = new Date(now.getTime() - 365 * 86400000);
+  }
+  if (toParam && !Number.isNaN(toParam.getTime())) {
+    dateEnd = new Date(toParam);
+    dateEnd.setHours(23, 59, 59, 999);
+  }
+
+  const inDateRange = (dt) => {
+    if (!dateStart && !dateEnd) return true;
+    if (!dt) return false;
+    const d = new Date(dt);
+    if (Number.isNaN(d.getTime())) return false;
+    if (dateStart && d < dateStart) return false;
+    if (dateEnd && d > dateEnd) return false;
+    return true;
+  };
+
   const [projPerm, propPerm, custPerm, leadPerm, invPerm, expPerm, auditPerm] = await Promise.all([
     checkUserPermission(req.user, 'projects', 'VIEW'),
     checkUserPermission(req.user, 'properties', 'VIEW'),
@@ -310,7 +430,22 @@ app.get('/api/dashboard', auth(), async (req, res) => {
           : { projects: { some: buildProjectScopeWhere(req.user, propPerm.scope) } })
       : { id: '__none__' };
 
-  const [projects, properties, customerCount, leadsCount, materials, proposals, invoices, expenses, purchaseOrders, auditLogs] = await Promise.all([
+  const [
+    allProjects,
+    allProperties,
+    allCustomers,
+    allLeads,
+    materials,
+    allProposals,
+    allInvoices,
+    allExpenses,
+    allPurchaseOrders,
+    allWorkOrders,
+    allMaterialIssues,
+    allVendorPayments,
+    allLabourPayments,
+    auditLogs
+  ] = await Promise.all([
     projPerm.allowed || isCustomer
       ? prisma.project.findMany({
           where: projWhere,
@@ -330,13 +465,13 @@ app.get('/api/dashboard', auth(), async (req, res) => {
       ? prisma.property.findMany({ where: propWhere, orderBy: { createdAt: 'desc' } })
       : Promise.resolve([]),
     isCustomer
-      ? prisma.user.count({ where: { id: req.user.id } })
+      ? prisma.user.findMany({ where: { id: req.user.id }, select: { id: true, createdAt: true } })
       : custPerm.allowed
-        ? prisma.user.count({ where: { role: { in: ['CUSTOMER', 'CLIENT'] }, companyId: req.user.companyId || 'default' } })
-        : Promise.resolve(0),
+        ? prisma.user.findMany({ where: { role: { in: ['CUSTOMER', 'CLIENT'] }, companyId: req.user.companyId || 'default' }, select: { id: true, createdAt: true } })
+        : Promise.resolve([]),
     !isCustomer && leadPerm.allowed
-      ? prisma.lead.count({ where: buildLeadScopeWhere(req.user, leadPerm.scope) })
-      : Promise.resolve(0),
+      ? prisma.lead.findMany({ where: buildLeadScopeWhere(req.user, leadPerm.scope), select: { id: true, stage: true, budget: true, source: true, createdAt: true } })
+      : Promise.resolve([]),
     prisma.material.findMany(),
     projPerm.allowed || isCustomer
       ? prisma.proposal.findMany({ where: { project: projWhere } })
@@ -350,58 +485,182 @@ app.get('/api/dashboard', auth(), async (req, res) => {
     !isCustomer && (expPerm.allowed || projPerm.allowed)
       ? prisma.purchaseOrder.findMany({ where: { project: projWhere } })
       : Promise.resolve([]),
+    projPerm.allowed || isCustomer
+      ? prisma.workOrder.findMany({ where: { project: projWhere }, select: { id: true, status: true, totalAmount: true, createdAt: true, projectId: true } })
+      : Promise.resolve([]),
+    !isCustomer && projPerm.allowed
+      ? prisma.materialIssue.findMany({ where: { project: projWhere }, include: { material: { select: { name: true, category: true, unit: true, unitPrice: true } } } })
+      : Promise.resolve([]),
+    !isCustomer && expPerm.allowed
+      ? prisma.vendorPayment.findMany({ where: { project: projWhere }, select: { projectId: true, amount: true, createdAt: true } })
+      : Promise.resolve([]),
+    !isCustomer && expPerm.allowed
+      ? prisma.labourPayment.findMany({ select: { projectId: true, netPaid: true, createdAt: true } })
+      : Promise.resolve([]),
     !isCustomer && auditPerm.allowed
       ? prisma.auditLog.findMany({ take: 12, orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, role: true } } } })
       : Promise.resolve([])
   ]);
 
+  const allowedProjectIds = new Set(allProjects.map((p) => p.id));
+  const projects = allProjects.filter((p) => inDateRange(p.createdAt));
+  const properties = allProperties.filter((p) => inDateRange(p.createdAt));
+  const customers = allCustomers.filter((c) => inDateRange(c.createdAt));
+  const leads = allLeads.filter((l) => inDateRange(l.createdAt));
+  const proposals = allProposals.filter((p) => inDateRange(p.createdAt));
+  const invoices = allInvoices.filter((i) => inDateRange(i.createdAt));
+  const expenses = allExpenses.filter((e) => inDateRange(e.createdAt));
+  const purchaseOrders = allPurchaseOrders.filter((po) => inDateRange(po.createdAt));
+  const workOrders = allWorkOrders.filter((wo) => inDateRange(wo.createdAt));
+  const materialIssues = allMaterialIssues.filter((mi) => inDateRange(mi.createdAt));
+  const vendorPayments = allVendorPayments.filter((vp) => inDateRange(vp.createdAt));
+  const labourPayments = allLabourPayments.filter((lp) => (!lp.projectId || allowedProjectIds.has(lp.projectId)) && inDateRange(lp.createdAt));
+
   const totalBudget = projects.reduce((s, p) => s + (p.budget || 0), 0);
   const amountPaid = invoices.filter((i) => i.status === 'PAID').reduce((s, i) => s + i.totalAmount, 0);
-  const outstandingAmount = invoices.filter((i) => i.status === 'DUE' || i.status === 'OVERDUE').reduce((s, i) => s + i.totalAmount, 0);
+  const outstandingAmount = invoices.filter((i) => i.status !== 'PAID').reduce((s, i) => s + i.totalAmount, 0);
   const totalInvoiced = invoices.reduce((s, i) => s + i.totalAmount, 0);
   const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0) + purchaseOrders.filter((po) => po.status === 'RECEIVED').reduce((s, po) => s + po.totalAmount, 0);
 
-  const pendingProposals = proposals.filter((p) => p.status === 'SENT' || p.status === 'DRAFT' || p.status === 'IN_REVISION').length;
-  const approvedProposals = proposals.filter((p) => p.status === 'APPROVED').length;
+  const pendingProposals = proposals.filter((p) => ['SENT', 'DRAFT', 'IN_REVISION'].includes(p.status)).length;
+  const approvedProposals = proposals.filter((p) => ['APPROVED', 'ACCEPTED'].includes(p.status)).length;
   const proposalConversionRate = proposals.length ? Math.round((approvedProposals / proposals.length) * 100) : 0;
+  const wonLeads = leads.filter((l) => ['WON', 'CONVERTED'].includes(l.stage)).length;
+  const leadConversionRate = leads.length ? Math.round((wonLeads / leads.length) * 100) : 0;
 
   const lowStockMaterials = materials.filter((m) => m.stockQty <= m.minStock);
 
-  // Stage breakdown computed directly from DB projects
+  // 1. Project stage breakdown
   const stageMap = {};
   for (const p of projects) {
     stageMap[p.status] = (stageMap[p.status] || 0) + 1;
   }
   const stageChart = Object.entries(stageMap).map(([stage, count]) => ({ stage: stage.replace(/_/g, ' '), count }));
 
-  // Category inventory value chart
+  // 2. Category inventory value chart
   const catMap = {};
   for (const m of materials) {
     catMap[m.category] = (catMap[m.category] || 0) + Math.round(m.stockQty * m.costPrice);
   }
   const categoryChart = Object.entries(catMap).slice(0, 6).map(([category, value]) => ({ category, value }));
 
+  // 3. Lead Conversion Funnel
+  const countLeadStages = (stages) => leads.filter((l) => stages.includes(l.stage)).length;
+  const leadFunnelChart = [
+    { stage: 'New', count: countLeadStages(['NEW']) },
+    { stage: 'Contacted & Visits', count: countLeadStages(['CONTACTED', 'SITE_VISIT', 'SITE_VISIT_SCHEDULED', 'SITE_VISIT_COMPLETED']) },
+    { stage: 'Qualified & Quoted', count: countLeadStages(['QUALIFIED', 'QUOTATION_SENT', 'NEGOTIATION']) },
+    { stage: 'Won / Converted', count: countLeadStages(['WON', 'CONVERTED']) },
+    { stage: 'Lost', count: countLeadStages(['LOST']) }
+  ];
+
+  // 4. Monthly Revenue Trends
+  const monthKey = (dt) => {
+    const d = new Date(dt || Date.now());
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
+  const revMap = {};
+  for (const inv of invoices) {
+    const mk = monthKey(inv.paidAt || inv.createdAt);
+    if (!revMap[mk]) revMap[mk] = { month: mk, collected: 0, outstanding: 0, invoiced: 0 };
+    revMap[mk].invoiced += inv.totalAmount || 0;
+    if (inv.status === 'PAID') revMap[mk].collected += inv.totalAmount || 0;
+    else revMap[mk].outstanding += inv.totalAmount || 0;
+  }
+  const revenueTrendsChart = Object.values(revMap).sort((a, b) => a.month.localeCompare(b.month));
+
+  // 5. Project Progress Chart
+  const projectProgressChart = projects.map((p) => ({
+    name: p.name.length > 18 ? `${p.name.slice(0, 18)}…` : p.name,
+    progress: p.progressPct || 0,
+    status: p.status
+  }));
+
+  // 6. Customer Acquisition Chart
+  const custMap = {};
+  for (const c of customers) {
+    const mk = monthKey(c.createdAt);
+    custMap[mk] = (custMap[mk] || 0) + 1;
+  }
+  const customerAcquisitionChart = Object.entries(custMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, customersCount]) => ({ month, customers: customersCount }));
+
+  // 7. Material Consumption Chart
+  const matConsumeMap = {};
+  for (const mi of materialIssues) {
+    const label = mi.material?.name || 'Material';
+    if (!matConsumeMap[label]) matConsumeMap[label] = { material: label.slice(0, 18), issued: 0, netConsumed: 0, wastage: 0 };
+    matConsumeMap[label].issued += Number(mi.quantity || 0);
+    matConsumeMap[label].netConsumed += Math.max(0, Number(mi.quantity || 0) - Number(mi.returnedQty || 0));
+    matConsumeMap[label].wastage += Number(mi.wastageQty || 0);
+  }
+  const materialConsumptionChart = Object.values(matConsumeMap).slice(0, 8);
+
+  // 8. Budget vs Actual Cost Chart
+  const budgetVsActualChart = projects.map((p) => {
+    const poCost = purchaseOrders.filter((po) => po.projectId === p.id && po.status !== 'CANCELLED').reduce((s, po) => s + (po.totalAmount || 0), 0);
+    const eCost = expenses.filter((e) => e.projectId === p.id).reduce((s, e) => s + (e.amount || 0), 0);
+    const vCost = vendorPayments.filter((vp) => vp.projectId === p.id).reduce((s, vp) => s + (vp.amount || 0), 0);
+    const lCost = labourPayments.filter((lp) => lp.projectId === p.id).reduce((s, lp) => s + (lp.netPaid || 0), 0);
+    return {
+      name: p.name.length > 18 ? `${p.name.slice(0, 18)}…` : p.name,
+      budget: Math.round(p.budget || 0),
+      actualCost: Math.round(poCost + eCost + vCost + lCost)
+    };
+  });
+
+  // 9. Work Order Status Chart
+  const woMap = {};
+  for (const wo of workOrders) {
+    const st = (wo.status || 'DRAFT').replace(/_/g, ' ');
+    if (!woMap[st]) woMap[st] = { status: st, count: 0, value: 0 };
+    woMap[st].count += 1;
+    woMap[st].value += Math.round(wo.totalAmount || 0);
+  }
+  const workOrderStatusChart = Object.values(woMap);
+
   res.json({
+    filter: {
+      range,
+      from: dateStart ? dateStart.toISOString() : null,
+      to: dateEnd ? dateEnd.toISOString() : null
+    },
     metrics: {
       projects: projects.length,
       properties: properties.length,
       activeProjects: projects.filter((p) => !['COMPLETED', 'HANDOVER'].includes(p.status)).length,
       completedProjects: projects.filter((p) => ['COMPLETED', 'HANDOVER'].includes(p.status)).length,
-      customers: customerCount,
-      leads: leadsCount,
+      customers: customers.length,
+      leads: leads.length,
+      leadConversionRate,
       materials: materials.length,
       lowStockCount: lowStockMaterials.length,
       proposals: proposals.length,
+      quotations: proposals.length,
       pendingProposals,
       approvedProposals,
       proposalConversionRate,
+      workOrders: workOrders.length,
+      activeWorkOrders: workOrders.filter((w) => !['COMPLETED', 'CANCELLED'].includes(w.status)).length,
+      completedWorkOrders: workOrders.filter((w) => w.status === 'COMPLETED').length,
       totalBudget,
       amountPaid,
       outstandingAmount,
       totalInvoiced,
       totalExpenses
     },
-    charts: { stageChart, categoryChart },
+    charts: {
+      stageChart,
+      categoryChart,
+      leadFunnelChart,
+      revenueTrendsChart,
+      projectProgressChart,
+      customerAcquisitionChart,
+      materialConsumptionChart,
+      budgetVsActualChart,
+      workOrderStatusChart
+    },
     projects,
     properties,
     lowStockMaterials,
@@ -718,7 +977,7 @@ app.post('/api/properties', auth(), async (req, res) => {
   const p = schema.safeParse(req.body);
   if (!p.success) return res.status(400).json({ message: 'Invalid property details' });
 
-  const customerId = req.user.role === 'CUSTOMER' ? req.user.id : p.data.customerId;
+  const customerId = isCustomerRole(req.user.role) ? req.user.id : p.data.customerId;
   if (!customerId) return res.status(400).json({ message: 'Customer selection required' });
 
   const property = await prisma.property.create({
@@ -730,7 +989,7 @@ app.post('/api/properties', auth(), async (req, res) => {
 
 app.put('/api/properties/:id', auth(), async (req, res) => {
   const existing = await prisma.property.findUnique({ where: { id: req.params.id } });
-  if (!existing || (req.user.role === 'CUSTOMER' && existing.customerId !== req.user.id)) {
+  if (!existing || (isCustomerRole(req.user.role) && existing.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Property not found' });
   }
   const p = z.object({
@@ -755,7 +1014,7 @@ app.put('/api/properties/:id', auth(), async (req, res) => {
 
 app.delete('/api/properties/:id', auth(), async (req, res) => {
   const existing = await prisma.property.findUnique({ where: { id: req.params.id }, include: { _count: { select: { projects: true } } } });
-  if (!existing || (req.user.role === 'CUSTOMER' && existing.customerId !== req.user.id)) {
+  if (!existing || (isCustomerRole(req.user.role) && existing.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Property not found' });
   }
   if (existing._count.projects > 0) {
@@ -828,7 +1087,7 @@ app.post('/api/projects', auth(), async (req, res) => {
   const p = schema.safeParse(preCleaned);
   if (!p.success) return res.status(400).json({ message: 'Invalid project payload' });
 
-  const customerId = req.user.role === 'CUSTOMER' ? req.user.id : p.data.customerId;
+  const customerId = isCustomerRole(req.user.role) ? req.user.id : p.data.customerId;
   if (!customerId) return res.status(400).json({ message: 'Customer ID required' });
 
   const normName = normalizeText(p.data.name);
@@ -985,6 +1244,27 @@ app.post('/api/projects/:id/rooms', auth(), async (req, res) => {
   res.status(201).json(room);
 });
 
+app.put('/api/projects/:id/rooms/:roomId', auth(), async (req, res) => {
+  const project = await accessibleProject(req.params.id, req.user);
+  if (!project) return res.status(404).json({ message: 'Project not found' });
+  const existing = await prisma.room.findFirst({ where: { id: req.params.roomId, projectId: project.id } });
+  if (!existing) return res.status(404).json({ message: 'Room not found' });
+  const p = z.object({
+    name: z.string().min(1).optional(),
+    roomType: z.string().optional(),
+    lengthFt: z.coerce.number().positive().optional(),
+    widthFt: z.coerce.number().positive().optional(),
+    heightFt: z.coerce.number().positive().optional(),
+    flooringType: z.string().optional(),
+    ceilingType: z.string().optional(),
+    wallColor: z.string().optional(),
+    floorColor: z.string().optional()
+  }).safeParse(req.body);
+  if (!p.success) return res.status(400).json({ message: 'Invalid room update dimensions' });
+  const updated = await prisma.room.update({ where: { id: existing.id }, data: p.data });
+  res.json(updated);
+});
+
 app.delete('/api/projects/:id/rooms/:roomId', auth(), async (req, res) => {
   const project = await accessibleProject(req.params.id, req.user);
   if (!project) return res.status(404).json({ message: 'Project not found' });
@@ -1005,6 +1285,30 @@ app.post('/api/projects/:id/designs', auth(), async (req, res) => {
 
   const latest = await prisma.designVersion.findFirst({ where: { projectId: project.id }, orderBy: { version: 'desc' } });
   const version = (latest?.version || 0) + 1;
+  const rawCanvas = req.body.canvasData || { roomLengthFt: 18, roomWidthFt: 14, wallHeightFt: 10, items: [] };
+  const normalizedCanvas = {
+    ...rawCanvas,
+    roomLengthFt: Number(rawCanvas.roomLengthFt || 18),
+    roomWidthFt: Number(rawCanvas.roomWidthFt || 14),
+    wallHeightFt: Number(rawCanvas.wallHeightFt || rawCanvas.roomHeightFt || 10),
+    items: Array.isArray(rawCanvas.items) ? rawCanvas.items : []
+  };
+
+  if (req.body.roomId) {
+    const room = await prisma.room.findFirst({ where: { id: req.body.roomId, projectId: project.id } });
+    if (room) {
+      await prisma.room.update({
+        where: { id: room.id },
+        data: {
+          lengthFt: normalizedCanvas.roomLengthFt,
+          widthFt: normalizedCanvas.roomWidthFt,
+          heightFt: normalizedCanvas.wallHeightFt,
+          ...(normalizedCanvas.wallColor ? { wallColor: normalizedCanvas.wallColor } : {}),
+          ...(normalizedCanvas.floorColor ? { floorColor: normalizedCanvas.floorColor } : {})
+        }
+      });
+    }
+  }
 
   const design = await prisma.designVersion.create({
     data: {
@@ -1013,7 +1317,7 @@ app.post('/api/projects/:id/designs', auth(), async (req, res) => {
       version,
       title: req.body.title || `Interior Layout Revision v${version}`,
       status: req.body.status || 'DRAFT',
-      canvasData: req.body.canvasData || { roomLengthFt: 18, roomWidthFt: 14, wallHeightFt: 10, items: [] },
+      canvasData: normalizedCanvas,
       notes: req.body.notes || '',
       createdBy: req.user.name
     }
@@ -1024,7 +1328,7 @@ app.post('/api/projects/:id/designs', auth(), async (req, res) => {
 
 app.patch('/api/designs/:id/status', auth(), async (req, res) => {
   const design = await prisma.designVersion.findUnique({ where: { id: req.params.id }, include: { project: true } });
-  if (!design || (req.user.role === 'CUSTOMER' && design.project.customerId !== req.user.id)) {
+  if (!design || (isCustomerRole(req.user.role) && design.project.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Design revision not found' });
   }
   const status = z.enum(['DRAFT', 'SUBMITTED', 'REVISION_REQUESTED', 'APPROVED', 'LOCKED']).safeParse(req.body.status);
@@ -1095,7 +1399,7 @@ app.post('/api/vendors', auth(['SUPER_ADMIN', 'ADMIN', 'PROCUREMENT']), async (r
 // ── AUTOMATED FORMULA-DRIVEN BOM & BOQ ENGINE ──────────────────────────────────
 app.post('/api/projects/:id/estimate', auth(), async (req, res) => {
   const project = await prisma.project.findFirst({
-    where: { id: req.params.id, ...(req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {}) },
+    where: { id: req.params.id, ...(isCustomerRole(req.user.role) ? { customerId: req.user.id } : {}) },
     include: { rooms: true, designs: { orderBy: { version: 'desc' }, take: 1 } }
   });
   if (!project) return res.status(404).json({ message: 'Project not found' });
@@ -1143,9 +1447,11 @@ app.post('/api/projects/:id/estimate', auth(), async (req, res) => {
   res.status(201).json(estimate);
 });
 
-app.put('/api/estimates/:id', auth(['SUPER_ADMIN', 'ADMIN', 'ESTIMATOR', 'DESIGNER']), async (req, res) => {
+app.put('/api/estimates/:id', auth(), requirePermission('projects', 'EDIT'), async (req, res) => {
   const existing = await prisma.estimate.findUnique({ where: { id: req.params.id } });
   if (!existing) return res.status(404).json({ message: 'Estimate not found' });
+  const scopedProj = await accessibleProject(existing.projectId, req.user, 'projects', 'EDIT');
+  if (!scopedProj) return res.status(404).json({ message: 'Estimate project not found or access denied' });
 
   const boq = req.body.boq || existing.boq;
   const bom = req.body.bom || existing.bom;
@@ -1205,7 +1511,7 @@ app.post('/api/projects/:id/proposals', auth(['SUPER_ADMIN', 'ADMIN', 'DESIGNER'
 
 app.patch('/api/proposals/:id/status', auth(), async (req, res) => {
   const proposal = await prisma.proposal.findUnique({ where: { id: req.params.id }, include: { project: true } });
-  if (!proposal || (req.user.role === 'CUSTOMER' && proposal.project.customerId !== req.user.id)) {
+  if (!proposal || (isCustomerRole(req.user.role) && proposal.project.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Proposal not found' });
   }
   if (proposal.status === 'APPROVED') {
@@ -1356,9 +1662,22 @@ app.patch('/api/purchase-orders/:id/receive', auth(['SUPER_ADMIN', 'ADMIN', 'PRO
   res.json(updated);
 });
 
-// ── FINANCE: INVOICES, RAZORPAY SANDBOX VERIFICATION & EXPENSES ────────────────
+// ── FINANCE: INVOICES, RAZORPAY HMAC VERIFICATION & EXPENSES ────────────────────
+function getRazorpayGatewaySecret() {
+  if (process.env.RAZORPAY_KEY_SECRET) return process.env.RAZORPAY_KEY_SECRET;
+  if (!isProd && process.env.PAYMENT_SANDBOX_SECRET) return process.env.PAYMENT_SANDBOX_SECRET;
+  return null;
+}
+
 app.get('/api/invoices', auth(), async (req, res) => {
-  const where = req.user.role === 'CUSTOMER' ? { project: { customerId: req.user.id } } : {};
+  const isCust = isCustomerRole(req.user.role);
+  if (!isCust) {
+    const perm = await checkUserPermission(req.user, 'invoices', 'VIEW');
+    if (!perm.allowed) return res.status(403).json({ message: 'Access denied: missing permission invoices.view' });
+  }
+  const where = isCust
+    ? { project: { customerId: req.user.id } }
+    : { project: { companyId: req.user.companyId || 'default' } };
   res.json(await prisma.invoice.findMany({
     where,
     include: { project: { select: { id: true, name: true, projectNumber: true, customer: { select: { name: true } } } } },
@@ -1368,116 +1687,360 @@ app.get('/api/invoices', auth(), async (req, res) => {
 
 app.post('/api/invoices/:id/razorpay-order', auth(), async (req, res) => {
   const inv = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: { project: true } });
-  if (!inv || (req.user.role === 'CUSTOMER' && inv.project.customerId !== req.user.id)) {
+  const isCust = isCustomerRole(req.user.role);
+  if (!inv || (isCust && inv.project.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Invoice not found' });
   }
-  const orderId = `order_RZP_${Date.now()}`;
+  if (!isCust) {
+    const perm = await checkUserPermission(req.user, 'payments', 'CREATE');
+    if (!perm.allowed) return res.status(403).json({ message: 'Insufficient permissions to initiate invoice payment' });
+  }
+  if (inv.status === 'PAID') {
+    return res.status(409).json({ message: 'Invoice is already settled.' });
+  }
+
+  const amountPaise = Math.round(Number(inv.totalAmount) * 100);
+  if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+    return res.status(400).json({ message: 'Invalid invoice amount for payment.' });
+  }
+
+  let orderId = null;
+  let keyMode = 'UNCONFIGURED';
+
+  if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+    const basicAuth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Basic ${basicAuth}` },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: inv.invoiceNumber,
+        notes: { invoiceId: inv.id, projectId: inv.projectId }
+      })
+    });
+    if (!rzpRes.ok) {
+      return res.status(502).json({ message: 'Payment gateway order creation failed. Please retry.' });
+    }
+    const rzpOrder = await rzpRes.json();
+    orderId = rzpOrder.id;
+    keyMode = 'RAZORPAY_LIVE';
+  } else {
+    if (isProd) {
+      return res.status(503).json({
+        message: 'Payment gateway is not configured on this server (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET missing).'
+      });
+    }
+    if (!process.env.PAYMENT_SANDBOX_SECRET) {
+      return res.status(503).json({
+        message: 'Payment gateway credentials not configured. Configure RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET or PAYMENT_SANDBOX_SECRET for local testing.'
+      });
+    }
+    orderId = `order_SBX_${crypto.randomBytes(8).toString('hex')}`;
+    keyMode = 'SANDBOX_HMAC';
+  }
+
+  await prisma.invoice.update({
+    where: { id: inv.id },
+    data: { razorpayOrderId: orderId, currency: 'INR' }
+  });
+
   res.json({
     orderId,
-    amountPaise: Math.round(inv.totalAmount * 100),
+    amountPaise,
     currency: 'INR',
-    keyMode: process.env.RAZORPAY_KEY_ID ? 'LIVE_CONFIGURED' : 'SANDBOX_VERIFICATION',
+    keyId: process.env.RAZORPAY_KEY_ID || null,
+    keyMode,
     invoiceNumber: inv.invoiceNumber
   });
 });
 
 app.post('/api/invoices/:id/verify-payment', auth(), async (req, res) => {
   const inv = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: { project: true } });
-  if (!inv || (req.user.role === 'CUSTOMER' && inv.project.customerId !== req.user.id)) {
+  const isCust = isCustomerRole(req.user.role);
+  if (!inv || (isCust && inv.project.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Invoice not found' });
   }
-  const { orderId, paymentMode, transactionRef, amount } = req.body;
-  if (!orderId && !transactionRef) {
-    return res.status(400).json({ message: 'Verified payment gateway reference or UTR is required.' });
+  if (!isCust) {
+    const perm = await checkUserPermission(req.user, 'payments', 'CREATE');
+    if (!perm.allowed) return res.status(403).json({ message: 'Insufficient permissions to verify payment' });
   }
-  if (amount !== undefined && Math.round(Number(amount)) !== Math.round(inv.totalAmount)) {
-    return res.status(400).json({ message: `Payment amount mismatch. Expected ₹${inv.totalAmount}.` });
-  }
+
+  const {
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+    orderId,
+    paymentMode,
+    transactionRef,
+    amount,
+    currency = 'INR'
+  } = req.body || {};
+
+  const effOrderId = razorpay_order_id || orderId;
+  const effPaymentId = razorpay_payment_id || transactionRef;
+
   if (inv.status === 'PAID') {
-    if (transactionRef && inv.transactionRef === transactionRef) {
-      return res.json(inv); // Idempotent replay returns settled invoice safely
+    if (effPaymentId && inv.transactionRef === effPaymentId) {
+      return res.json(inv); // Safe idempotent replay for already-settled payment
     }
     return res.status(409).json({ message: 'Invoice is already settled.' });
   }
-  if (transactionRef) {
-    const dupRef = await prisma.invoice.findFirst({ where: { transactionRef } });
-    if (dupRef) {
-      return res.status(409).json({ message: `Duplicate transaction reference ${transactionRef} already recorded on ${dupRef.invoiceNumber}.` });
-    }
+
+  if (String(currency).toUpperCase() !== 'INR' || inv.currency !== 'INR') {
+    return res.status(400).json({ message: 'Only INR currency payments are accepted.' });
+  }
+  if (amount !== undefined && Math.round(Number(amount)) !== Math.round(inv.totalAmount)) {
+    return res.status(400).json({ message: `Payment amount mismatch. Expected INR ${inv.totalAmount}.` });
   }
 
-  const updated = await prisma.invoice.update({
-    where: { id: inv.id },
-    data: {
-      status: 'PAID',
-      paidAt: new Date(),
-      paymentMode: paymentMode || 'Razorpay Sandbox',
-      transactionRef: transactionRef || `pay_RZP_${Date.now().toString(36).toUpperCase()}`
+  const secret = getRazorpayGatewaySecret();
+  if (!secret) {
+    return res.status(503).json({ message: 'Payment verification unavailable: gateway secret is not configured.' });
+  }
+  if (!effOrderId || !effPaymentId || !razorpay_signature) {
+    return res.status(400).json({ message: 'Verified Razorpay orderId, paymentId, and HMAC signature are required.' });
+  }
+  if (inv.razorpayOrderId && effOrderId !== inv.razorpayOrderId) {
+    return res.status(400).json({ message: 'Order ID does not match the server-issued order for this invoice.' });
+  }
+  if (!verifyRazorpayPaymentSignature({ orderId: effOrderId, paymentId: effPaymentId, signature: razorpay_signature, secret })) {
+    await recordAudit(req.user.id, 'PAYMENT_SIGNATURE_FAILED', 'Invoice', inv.id, `Rejected invalid signature for ${effPaymentId}`);
+    return res.status(403).json({ message: 'Payment signature verification failed.' });
+  }
+
+  const dupRef = await prisma.invoice.findFirst({ where: { transactionRef: effPaymentId } });
+  if (dupRef) {
+    return res.status(409).json({ message: `Duplicate transaction reference ${effPaymentId} already recorded on ${dupRef.invoiceNumber}.` });
+  }
+
+  try {
+    const settled = await prisma.$transaction(async (tx) => {
+      const claim = await tx.invoice.updateMany({
+        where: { id: inv.id, status: { not: 'PAID' } },
+        data: {
+          status: 'PAID',
+          paidAt: new Date(),
+          paymentMode: paymentMode || (process.env.RAZORPAY_KEY_SECRET ? 'Razorpay' : 'Razorpay Sandbox HMAC'),
+          razorpayOrderId: effOrderId,
+          transactionRef: effPaymentId
+        }
+      });
+      if (claim.count === 0) {
+        const conflictErr = new Error('Invoice is already settled.');
+        conflictErr.status = 409;
+        throw conflictErr;
+      }
+
+      await tx.paymentTransaction.create({
+        data: {
+          invoiceId: inv.id,
+          projectId: inv.projectId,
+          userId: req.user.id,
+          gateway: 'RAZORPAY',
+          gatewayOrderId: effOrderId,
+          gatewayPaymentId: effPaymentId,
+          signatureVerified: true,
+          amount: inv.totalAmount,
+          currency: 'INR',
+          status: 'CAPTURED'
+        }
+      });
+
+      return tx.invoice.findUnique({ where: { id: inv.id } });
+    });
+
+    await recordAudit(req.user.id, 'PAYMENT_VERIFIED', 'Invoice', inv.id, `${inv.invoiceNumber} ₹${inv.totalAmount} (${effPaymentId})`);
+    return res.json(settled);
+  } catch (err) {
+    if (err.code === 'P2002') {
+      return res.status(409).json({ message: `Duplicate transaction reference ${effPaymentId}.` });
     }
-  });
-  await recordAudit(req.user.id, 'PAYMENT_VERIFIED', 'Invoice', inv.id, `${inv.invoiceNumber} ₹${inv.totalAmount} (${updated.transactionRef})`);
-  res.json(updated);
+    if (err.status === 409) {
+      return res.status(409).json({ message: err.message });
+    }
+    throw err;
+  }
 });
 
-app.get('/api/expenses', auth(['SUPER_ADMIN', 'ADMIN', 'FINANCE', 'PROJECT_MANAGER']), async (_req, res) => {
+app.post('/api/payments/razorpay/webhook', async (req, res) => {
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    return res.status(503).json({ message: 'Razorpay webhook secret not configured.' });
+  }
+  const sigHeader = req.headers['x-razorpay-signature'];
+  const rawBody = req.rawBody || JSON.stringify(req.body || {});
+  if (!verifyRazorpayWebhookSignature(rawBody, sigHeader, webhookSecret)) {
+    return res.status(403).json({ message: 'Invalid Razorpay webhook signature.' });
+  }
+
+  const event = req.body?.event;
+  const paymentEntity = req.body?.payload?.payment?.entity;
+  if (event === 'payment.captured' && paymentEntity?.order_id && paymentEntity?.id) {
+    const inv = await prisma.invoice.findFirst({ where: { razorpayOrderId: paymentEntity.order_id } });
+    if (inv && inv.status !== 'PAID') {
+      const paidINR = Math.round(Number(paymentEntity.amount || 0) / 100);
+      if (paymentEntity.currency === 'INR' && paidINR === Math.round(inv.totalAmount)) {
+        await prisma.$transaction(async (tx) => {
+          const claim = await tx.invoice.updateMany({
+            where: { id: inv.id, status: { not: 'PAID' } },
+            data: { status: 'PAID', paidAt: new Date(), paymentMode: 'Razorpay Webhook', transactionRef: paymentEntity.id }
+          });
+          if (claim.count > 0) {
+            await tx.paymentTransaction.create({
+              data: {
+                invoiceId: inv.id,
+                projectId: inv.projectId,
+                gateway: 'RAZORPAY_WEBHOOK',
+                gatewayOrderId: paymentEntity.order_id,
+                gatewayPaymentId: paymentEntity.id,
+                signatureVerified: true,
+                amount: inv.totalAmount,
+                currency: 'INR',
+                status: 'CAPTURED'
+              }
+            });
+          }
+        });
+      }
+    }
+  }
+  res.json({ received: true });
+});
+
+app.get('/api/expenses', auth(), requirePermission('expenses', 'VIEW'), async (req, res) => {
+  const scopeWhere = buildProjectScopeWhere(req.user, req.authScope);
   res.json(await prisma.expense.findMany({
+    where: req.authScope === 'GLOBAL' || req.authScope === 'COMPANY' ? {} : { project: scopeWhere },
     include: { project: { select: { id: true, name: true, projectNumber: true } } },
     orderBy: { createdAt: 'desc' }
   }));
 });
 
-app.post('/api/expenses', auth(['SUPER_ADMIN', 'ADMIN', 'FINANCE', 'PROJECT_MANAGER']), async (req, res) => {
+app.post('/api/expenses', auth(), requirePermission('expenses', 'CREATE'), async (req, res) => {
+  const schema = z.object({
+    projectId: z.string().optional().nullable(),
+    title: z.string().min(2),
+    category: z.string().default('Material'),
+    amount: z.coerce.number().positive(),
+    paidTo: z.string().optional(),
+    expenseDate: z.string().optional(),
+    notes: z.string().optional()
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Valid expense title and positive amount required.' });
   const exp = await prisma.expense.create({
     data: {
-      projectId: req.body.projectId || null,
-      title: req.body.title,
-      category: req.body.category || 'Material',
-      amount: Number(req.body.amount),
-      paidTo: req.body.paidTo || '',
-      expenseDate: req.body.expenseDate || new Date().toISOString().slice(0, 10),
-      notes: req.body.notes || ''
+      projectId: parsed.data.projectId || null,
+      title: parsed.data.title,
+      category: parsed.data.category,
+      amount: parsed.data.amount,
+      paidTo: parsed.data.paidTo || '',
+      expenseDate: parsed.data.expenseDate || new Date().toISOString().slice(0, 10),
+      notes: parsed.data.notes || ''
     }
   });
+  await recordAudit(req.user.id, 'EXPENSE_RECORDED', 'Expense', exp.id, `${exp.title} ₹${exp.amount}`);
   res.status(201).json(exp);
 });
 
-// ── DOCUMENTS & FILE UPLOADS ───────────────────────────────────────────────────
+// ── DOCUMENTS & AUTHENTICATED PRIVATE FILE STREAMING ───────────────────────────
 app.get('/api/projects/:id/documents', auth(), async (req, res) => {
-  const project = await accessibleProject(req.params.id, req.user);
+  const project = await accessibleProject(req.params.id, req.user, 'documents', 'VIEW');
   if (!project) return res.status(404).json({ message: 'Project not found' });
   res.json(await prisma.document.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } }));
 });
 
 app.post('/api/projects/:id/documents', auth(), async (req, res) => {
-  const project = await accessibleProject(req.params.id, req.user);
+  const project = await accessibleProject(req.params.id, req.user, 'documents', 'CREATE');
   if (!project) return res.status(404).json({ message: 'Project not found' });
 
-  let fileUrl = req.body.fileUrl || '#uploaded';
+  let fileUrl = '#uploaded';
+  let storedFileName = null;
+  let mimeType = null;
+  let sizeBytes = null;
+
   if (req.body.base64Data && req.body.fileName) {
-    const cleanName = req.body.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const finalName = `${Date.now()}_${cleanName}`;
-    const base64Body = req.body.base64Data.includes(',') ? req.body.base64Data.split(',')[1] : req.body.base64Data;
-    fs.writeFileSync(path.join(uploadsDir, finalName), Buffer.from(base64Body, 'base64'));
-    fileUrl = `/uploads/${finalName}`;
+    const check = validateUploadPayload({
+      fileName: req.body.fileName,
+      base64Data: req.body.base64Data,
+      mimeType: req.body.mimeType
+    });
+    if (!check.valid) {
+      return res.status(400).json({ message: check.message });
+    }
+    storedFileName = check.storedFileName;
+    mimeType = check.mimeType;
+    sizeBytes = check.sizeBytes;
+    fs.writeFileSync(path.join(privateUploadsDir, storedFileName), check.buffer);
+  } else if (req.body.fileUrl) {
+    const rawUrl = String(req.body.fileUrl).trim();
+    if (!rawUrl.startsWith('https://') && !rawUrl.startsWith('#')) {
+      return res.status(400).json({ message: 'Only HTTPS links or validated binary uploads are allowed.' });
+    }
+    fileUrl = rawUrl;
   }
 
   const doc = await prisma.document.create({
     data: {
       projectId: project.id,
-      title: req.body.title || req.body.fileName || 'Uploaded Document',
-      category: req.body.category || 'Floor Plan',
-      fileType: req.body.fileType || 'FILE',
+      title: String(req.body.title || req.body.fileName || 'Uploaded Document').slice(0, 140),
+      category: String(req.body.category || 'Floor Plan'),
+      fileType: String(req.body.fileType || 'FILE'),
       fileUrl,
+      storedFileName,
+      mimeType,
+      sizeBytes,
       uploadedBy: req.user.name
     }
   });
+
+  if (storedFileName) {
+    await prisma.document.update({
+      where: { id: doc.id },
+      data: { fileUrl: `/api/documents/${doc.id}/download` }
+    });
+    doc.fileUrl = `/api/documents/${doc.id}/download`;
+  }
+
   await recordAudit(req.user.id, 'DOCUMENT_UPLOADED', 'Document', doc.id, doc.title);
   res.status(201).json(doc);
 });
 
+app.get('/api/documents/:docId/download', auth(), async (req, res) => {
+  const doc = await prisma.document.findUnique({ where: { id: req.params.docId } });
+  if (!doc) return res.status(404).json({ message: 'Document not found' });
+
+  const project = await accessibleProject(doc.projectId, req.user, 'documents', 'VIEW');
+  if (!project) return res.status(403).json({ message: 'Access denied to this project document' });
+
+  let diskPath = null;
+  if (doc.storedFileName) {
+    const candidate = path.resolve(privateUploadsDir, path.basename(doc.storedFileName));
+    if (candidate.startsWith(path.resolve(privateUploadsDir)) && fs.existsSync(candidate)) {
+      diskPath = candidate;
+    }
+  } else if (doc.fileUrl?.startsWith('/uploads/')) {
+    const legacyName = path.basename(doc.fileUrl);
+    const candidate = path.resolve(uploadsDir, legacyName);
+    if (candidate.startsWith(path.resolve(uploadsDir)) && fs.existsSync(candidate)) {
+      diskPath = candidate;
+    }
+  }
+
+  if (!diskPath) return res.status(404).json({ message: 'File binary not found in storage' });
+
+  await recordAudit(req.user.id, 'DOCUMENT_DOWNLOADED', 'Document', doc.id, `Downloaded ${doc.title}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Disposition', `attachment; filename="${String(doc.title || 'document').replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+  if (doc.mimeType) res.setHeader('Content-Type', doc.mimeType);
+  return res.sendFile(diskPath);
+});
+
 // ── SUPPORT TICKETS, NOTIFICATIONS, AUDIT LOGS & SETTINGS ──────────────────────
 app.get('/api/tickets', auth(), async (req, res) => {
-  const where = req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {};
+  const where = isCustomerRole(req.user.role) ? { customerId: req.user.id } : {};
   res.json(await prisma.supportTicket.findMany({
     where,
     include: { customer: { select: { name: true, email: true } }, project: { select: { name: true } } },
@@ -1486,7 +2049,7 @@ app.get('/api/tickets', auth(), async (req, res) => {
 });
 
 app.post('/api/tickets', auth(), async (req, res) => {
-  const customerId = req.user.role === 'CUSTOMER' ? req.user.id : req.body.customerId;
+  const customerId = isCustomerRole(req.user.role) ? req.user.id : req.body.customerId;
   const ticket = await prisma.supportTicket.create({
     data: {
       customerId,
@@ -1503,7 +2066,7 @@ app.post('/api/tickets', auth(), async (req, res) => {
 
 app.post('/api/tickets/:id/reply', auth(), async (req, res) => {
   const ticket = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
-  if (!ticket || (req.user.role === 'CUSTOMER' && ticket.customerId !== req.user.id)) {
+  if (!ticket || (isCustomerRole(req.user.role) && ticket.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Ticket not found' });
   }
   const messages = [...(Array.isArray(ticket.messages) ? ticket.messages : []), {
@@ -1528,7 +2091,7 @@ app.patch('/api/notifications/read-all', auth(), async (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/audit-logs', auth(['SUPER_ADMIN', 'ADMIN']), async (_req, res) => {
+app.get('/api/audit-logs', auth(), requirePermission('settings', 'VIEW'), async (_req, res) => {
   res.json(await prisma.auditLog.findMany({ take: 60, orderBy: { createdAt: 'desc' }, include: { user: { select: { name: true, role: true } } } }));
 });
 
@@ -1537,7 +2100,7 @@ app.get('/api/settings', auth(), async (_req, res) => {
   res.json(setting?.value || {});
 });
 
-app.put('/api/settings', auth(['SUPER_ADMIN', 'ADMIN']), async (req, res) => {
+app.put('/api/settings', auth(), requirePermission('settings', 'EDIT'), async (req, res) => {
   const setting = await prisma.systemSetting.upsert({
     where: { key: 'estimation_config' },
     update: { value: req.body },
@@ -1554,10 +2117,13 @@ app.post('/api/ai/chat', auth(), async (req, res) => {
 
   let projectContext = null;
   if (projectId) {
-    projectContext = await prisma.project.findFirst({
-      where: { id: projectId, ...(req.user.role === 'CUSTOMER' ? { customerId: req.user.id } : {}) },
-      include: { rooms: true, estimates: { orderBy: { createdAt: 'desc' }, take: 1 }, proposals: { orderBy: { version: 'desc' }, take: 1 } }
-    });
+    const scoped = await accessibleProject(String(projectId), req.user, 'projects', 'VIEW');
+    if (scoped) {
+      projectContext = await prisma.project.findUnique({
+        where: { id: scoped.id },
+        include: { rooms: true, estimates: { orderBy: { createdAt: 'desc' }, take: 1 }, proposals: { orderBy: { version: 'desc' }, take: 1 } }
+      });
+    }
   }
 
   if (process.env.OPENAI_API_KEY) {
@@ -1633,16 +2199,20 @@ if (fs.existsSync(frontendDistDir)) {
 }
 
 app.use((err, _req, res, _next) => {
-  console.error('Unhandled API Error:', err);
-  res.status(err.status || 500).json({ message: err.message || 'Internal server error' });
+  console.error('Unhandled API Error:', isProd ? err.message : err);
+  const status = err.status || 500;
+  res.status(status).json({
+    message: isProd && status >= 500 ? 'Internal server error' : (err.message || 'Internal server error')
+  });
 });
 
 process.on('unhandledRejection', (err) => {
-  console.error('Unhandled Promise Rejection:', err);
+  console.error('Unhandled Promise Rejection:', isProd ? err?.message : err);
 });
 
 const PORT = process.env.PORT || 4000;
-seedIfEmpty()
+const shouldSeedDemo = !isProd || process.env.ENABLE_DEMO_SEED === 'true';
+(shouldSeedDemo ? seedIfEmpty() : Promise.resolve())
   .then(() => seedRbacIfEmpty())
   .catch((err) => console.error('Initial seed warning:', err.message))
   .finally(() => {

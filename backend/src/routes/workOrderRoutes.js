@@ -1,13 +1,13 @@
 import express from 'express';
 import { z } from 'zod';
 import { auth, recordAudit, accessibleProject } from '../middleware/auth.js';
-import { prisma, QUOTATION_ROLES, WORK_ORDER_ROLES, makeDocNumber } from '../utils/roles.js';
+import { prisma, QUOTATION_ROLES, WORK_ORDER_ROLES, isCustomerRole, makeDocNumber } from '../utils/roles.js';
 
 const router = express.Router();
 
 // ── QUOTATIONS (PROPOSALS + GST + LINE ITEMS) ─────────────────────────────────
 router.get('/quotations', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
   const quotations = await prisma.proposal.findMany({
     where: isCustomer ? { project: { customerId: req.user.id } } : {},
     include: {
@@ -123,7 +123,7 @@ router.post('/quotations', auth(QUOTATION_ROLES), async (req, res) => {
 
 router.patch('/quotations/:id/status', auth(), async (req, res) => {
   const quotation = await prisma.proposal.findUnique({ where: { id: req.params.id }, include: { project: true } });
-  if (!quotation || (req.user.role === 'CUSTOMER' && quotation.project.customerId !== req.user.id)) {
+  if (!quotation || (isCustomerRole(req.user.role) && quotation.project.customerId !== req.user.id)) {
     return res.status(404).json({ message: 'Quotation not found' });
   }
   if (['APPROVED', 'ACCEPTED'].includes(quotation.status)) {
@@ -203,7 +203,7 @@ router.patch('/quotations/:id/status', auth(), async (req, res) => {
 
 // ── WORK ORDERS ───────────────────────────────────────────────────────────────
 router.get('/work-orders', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
   const workOrders = await prisma.workOrder.findMany({
     where: isCustomer ? { customerVisible: true, project: { customerId: req.user.id } } : {},
     include: {

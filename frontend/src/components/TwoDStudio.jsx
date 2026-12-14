@@ -195,6 +195,7 @@ export default function TwoDStudio({
   };
 
   const buildPayload = () => ({
+    ...(initialLayout || {}),
     roomLengthFt: Number(roomLengthFt),
     roomWidthFt: Number(roomWidthFt),
     wallHeightFt: Number(wallHeightFt),

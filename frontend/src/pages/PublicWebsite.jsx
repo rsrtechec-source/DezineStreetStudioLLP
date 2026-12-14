@@ -160,7 +160,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
       });
       const json = await res.json();
       if (!res.ok || !json.token) throw new Error(json.message || 'Authentication failed');
-      onAuthSuccess(json.token, json.user);
+      onAuthSuccess(json.token, json.user, json.permissions);
     } catch (err) {
       setAuthError(err.message);
     } finally {
@@ -191,7 +191,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
       const res = await fetch(API + '/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail, resetToken, newPassword })
+        body: JSON.stringify({ email: resetEmail, token: resetToken, newPassword })
       });
       const json = await res.json();
       setResetMsg(json.message);
@@ -275,9 +275,9 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
                   cursor: 'pointer',
                   fontSize: 13.5,
                   fontWeight: section === item.id ? 700 : 500,
-                  color: section === item.id ? '#F36B32' : 'var(--text-muted)',
+                  color: section === item.id ? '#635ED6' : 'var(--text-muted)',
                   padding: '6px 0',
-                  borderBottom: section === item.id ? '2px solid #F36B32' : '2px solid transparent'
+                  borderBottom: section === item.id ? '2px solid #8D89F0' : '2px solid transparent'
                 }}
               >
                 {item.label}
@@ -292,7 +292,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
             <button className="btn btn-gradient btn-sm" onClick={() => openPortalAuth('customer', 'login')}>
               Customer Login
             </button>
-            <button className="btn btn-primary btn-sm" style={{ background: '#111111' }} onClick={() => openPortalAuth('admin')}>
+            <button className="btn btn-primary btn-sm" style={{ background: '#22203A' }} onClick={() => openPortalAuth('admin')}>
               Studio Console
             </button>
           </div>
@@ -377,7 +377,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
         <section className="public-container ds-fade-in" style={{ padding: '64px 20px', maxWidth: 500 }}>
           <div className="card" style={{ padding: 32 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <KeyRound size={20} color="#F36B32" />
+              <KeyRound size={20} color="#8D89F0" />
               <h2 className="serif-title" style={{ fontSize: 28 }}>Reset Password</h2>
             </div>
             <p style={{ fontSize: 13.5, color: 'var(--text-subtle)', marginBottom: 18 }}>
@@ -404,18 +404,18 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
       {section === 'home' && (
         <div className="ds-fade-in">
           {/* Split Hero with Architectural Living Room + Floating "Plan Your Dream Space" Card */}
-          <section style={{ position: 'relative', minHeight: 590, display: 'flex', alignItems: 'center', overflow: 'hidden', background: '#F7F5F0' }}>
+          <section style={{ position: 'relative', minHeight: 590, display: 'flex', alignItems: 'center', overflow: 'hidden', background: '#E9E8F8' }}>
             <img
               src="/images/hero-living.jpg"
               alt="DEZINE STREET Luxury Contemporary Living Room"
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
             />
-            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(247,245,240,0.96) 0%, rgba(247,245,240,0.88) 44%, rgba(17,17,17,0.32) 100%)' }} />
+            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(233,232,248,0.96) 0%, rgba(233,232,248,0.88) 44%, rgba(34,32,58,0.34) 100%)' }} />
 
             <div className="public-container" style={{ position: 'relative', zIndex: 2, padding: '52px 32px', width: '100%' }}>
               <div className="grid-12" style={{ alignItems: 'center' }}>
                 <div className="col-7" style={{ paddingRight: 16 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 11.5, fontWeight: 800, letterSpacing: '0.12em', color: '#9B7847', textTransform: 'uppercase', marginBottom: 14 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 11.5, fontWeight: 800, letterSpacing: '0.12em', color: '#635ED6', textTransform: 'uppercase', marginBottom: 14 }}>
                     <span>INTERIOR DESIGNERS IN BANGALORE</span>
                     <span style={{ width: 46, height: 2, background: 'var(--ds-gradient)', display: 'inline-block' }} />
                   </div>
@@ -432,7 +432,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
                   <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 26, fontSize: 13.5, fontWeight: 600, color: '#111111' }}>
                     {['Functional Designs', 'Modern Aesthetics', 'End-to-End Execution'].map((pt) => (
                       <span key={pt} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <CheckCircle2 size={15} color="#F36B32" /> {pt}
+                        <CheckCircle2 size={15} color="#8D89F0" /> {pt}
                       </span>
                     ))}
                   </div>
@@ -453,8 +453,8 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
 
                 {/* Floating Right Lead Capture Card */}
                 <div className="col-5">
-                  <div className="card" style={{ padding: 28, background: '#FFFFFF', borderRadius: 18, boxShadow: '0 22px 48px rgba(17,17,17,0.18)', border: '1px solid rgba(184, 154, 112, 0.35)' }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.12em', color: '#F36B32', textTransform: 'uppercase', marginBottom: 4 }}>
+                  <div className="card" style={{ padding: 28, background: '#FFFFFF', borderRadius: 18, boxShadow: '0 22px 48px rgba(34,32,58,0.18)', border: '1px solid rgba(141, 137, 240, 0.35)' }}>
+                    <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.12em', color: '#635ED6', textTransform: 'uppercase', marginBottom: 4 }}>
                       LET'S GET STARTED
                     </div>
                     <h2 className="serif-title" style={{ fontSize: 28, color: '#111111', marginBottom: 4 }}>Plan Your Dream Space</h2>
@@ -727,7 +727,7 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
                 { quote: 'DEZINE STREET delivered our 2,400 sq.ft fintech studio on schedule with acoustic wood-slat craftsmanship.', author: 'Arjun Kapoor', meta: 'Executive Office, Mumbai' }
               ].map((t) => (
                 <div key={t.author} className="col-4 card" style={{ padding: 24 }}>
-                  <Quote size={20} color="#F36B32" style={{ marginBottom: 10 }} />
+                  <Quote size={20} color="#8D89F0" style={{ marginBottom: 10 }} />
                   <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.6 }}>"{t.quote}"</p>
                   <div style={{ fontWeight: 700, fontSize: 13.5 }}>{t.author}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{t.meta}</div>
@@ -735,14 +735,14 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
               ))}
             </div>
 
-            <div className="card" style={{ background: '#111111', color: '#FFFFFF', padding: 36, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 20 }}>
+            <div className="card" style={{ background: '#22203A', color: '#FFFFFF', padding: 36, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 20 }}>
               <div>
                 <h3 className="serif-title" style={{ fontSize: 28, marginBottom: 6 }}>Ready to Access Your DEZINE STREET Workspace?</h3>
-                <p style={{ fontSize: 14, color: '#C8C4BC' }}>Sign in as a Client Homeowner or Launch the Studio Command Center.</p>
+                <p style={{ fontSize: 14, color: '#E9E8F8' }}>Sign in as a Client Homeowner or Launch the Studio Command Center.</p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button className="btn btn-gradient" onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
-                <button className="btn" style={{ background: '#242321', color: '#FFD23F', border: '1px solid rgba(255,157,37,0.45)' }} onClick={() => openPortalAuth('admin')}>Admin / Studio Console</button>
+                <button className="btn" style={{ background: '#322F52', color: '#F5869E', border: '1px solid rgba(245,134,158,0.45)' }} onClick={() => openPortalAuth('admin')}>Admin / Studio Console</button>
               </div>
             </div>
           </section>
@@ -800,14 +800,14 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
               { tier: 'Premium', rate: '₹1,950 / sq.ft', spec: 'BWP + Veneer + Hafele Soft-Close', items: ['Custom Fluted Wood Panelling', 'Rehau Acrylic Kitchen Shutters', 'Profile LED & Smart Switches', 'Dedicated Site Supervisor'] },
               { tier: 'Luxury', rate: '₹2,650 / sq.ft', spec: 'Italian Marble + PU + Automation', items: ['Botticino Marble & Oak Floors', 'Duco / Italian PU Lacquer', 'Smart Home Automation', 'Priority 45-Day Factory Delivery'] }
             ].map((pkg) => (
-              <div key={pkg.tier} className="col-3 card ds-card-hover" style={{ borderColor: pkg.featured ? '#F36B32' : 'var(--border)', background: pkg.featured ? '#111111' : 'var(--white)', color: pkg.featured ? '#FFFFFF' : 'var(--charcoal)' }}>
+              <div key={pkg.tier} className="col-3 card ds-card-hover" style={{ borderColor: pkg.featured ? '#8D89F0' : 'var(--border)', background: pkg.featured ? '#22203A' : 'var(--white)', color: pkg.featured ? '#FFFFFF' : 'var(--charcoal)' }}>
                 <span className="badge badge-bronze" style={{ marginBottom: 10 }}>{pkg.tier}</span>
                 <div className="num" style={{ fontSize: 26, fontWeight: 800, marginBottom: 4 }}>{pkg.rate}</div>
-                <div style={{ fontSize: 12.5, color: pkg.featured ? '#C8C4BC' : 'var(--text-subtle)', marginBottom: 16 }}>{pkg.spec}</div>
+                <div style={{ fontSize: 12.5, color: pkg.featured ? '#E9E8F8' : 'var(--text-subtle)', marginBottom: 16 }}>{pkg.spec}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
                   {pkg.items.map((it) => (
                     <div key={it} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                      <CheckCircle2 size={14} color="#FF9D25" /> {it}
+                      <CheckCircle2 size={14} color="#F5869E" /> {it}
                     </div>
                   ))}
                 </div>
@@ -858,9 +858,9 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
                 Submit your property details. Our architectural advisory team receives your enquiry directly in DEZINE STREET CRM.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={16} color="#F36B32" /> Level 4, 100 Feet Road, Indiranagar, Bengaluru 560038</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Phone size={16} color="#F36B32" /> +91 80 4123 8900</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Mail size={16} color="#F36B32" /> concierge@dezinestreet.in</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={16} color="#8D89F0" /> Level 4, 100 Feet Road, Indiranagar, Bengaluru 560038</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Phone size={16} color="#8D89F0" /> +91 80 4123 8900</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Mail size={16} color="#8D89F0" /> concierge@dezinestreet.in</div>
               </div>
             </div>
             <div className="col-7 card" style={{ padding: 28 }}>
@@ -888,15 +888,15 @@ export default function PublicWebsite({ API, onAuthSuccess, initialPath = '/', o
       )}
 
       {/* Official DEZINE STREET Footer */}
-      <footer style={{ background: '#111111', color: '#C8C4BC', padding: '40px 0', marginTop: 40, borderTop: '1px solid rgba(255, 157, 37, 0.2)' }}>
+      <footer style={{ background: '#22203A', color: '#E9E8F8', padding: '40px 0', marginTop: 40, borderTop: '1px solid rgba(141, 137, 240, 0.25)' }}>
         <div className="public-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18 }}>
           <DezineLogo size={38} dark showTagline />
-          <div style={{ fontSize: 12.5, color: '#9A9890' }}>
+          <div style={{ fontSize: 12.5, color: '#B5B2DC' }}>
             Architecture · Interior Design · 3D Visualization · Modular Interiors · Turnkey Execution
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-sm" style={{ background: '#242321', color: '#FFFFFF' }} onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
-            <button className="btn btn-sm" style={{ background: '#242321', color: '#FFD23F' }} onClick={() => openPortalAuth('admin')}>Admin Login</button>
+            <button className="btn btn-sm" style={{ background: '#322F52', color: '#FFFFFF' }} onClick={() => openPortalAuth('customer', 'login')}>Customer Login</button>
+            <button className="btn btn-sm" style={{ background: '#322F52', color: '#F5869E' }} onClick={() => openPortalAuth('admin')}>Admin Login</button>
           </div>
         </div>
       </footer>

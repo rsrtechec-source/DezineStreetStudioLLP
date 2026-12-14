@@ -441,9 +441,40 @@ export function FinancePage({ user, projects = [], api, notify, onRefresh }) {
   const confirmPayment = async (e) => {
     e.preventDefault();
     try {
+      if (window.Razorpay && payModal.order?.keyId) {
+        const rzp = new window.Razorpay({
+          key: payModal.order.keyId,
+          amount: payModal.order.amountPaise,
+          currency: payModal.order.currency || 'INR',
+          order_id: payModal.order.orderId,
+          name: 'DEZINE STREET STUDIO LLP',
+          description: `Invoice ${payModal.inv.invoiceNumber}`,
+          handler: async (resp) => {
+            await api(`/api/invoices/${payModal.inv.id}/verify-payment`, {
+              method: 'POST',
+              body: JSON.stringify({
+                razorpay_order_id: resp.razorpay_order_id,
+                razorpay_payment_id: resp.razorpay_payment_id,
+                razorpay_signature: resp.razorpay_signature,
+                paymentMode: payMode
+              })
+            });
+            setPayModal(null);
+            notify('Payment verified via Razorpay HMAC signature and GST receipt updated!');
+            load();
+            if (onRefresh) onRefresh();
+          }
+        });
+        rzp.open();
+        return;
+      }
       await api(`/api/invoices/${payModal.inv.id}/verify-payment`, {
         method: 'POST',
-        body: JSON.stringify({ orderId: payModal.order.orderId, paymentMode: payMode, transactionRef: utrRef })
+        body: JSON.stringify({
+          razorpay_order_id: payModal.order.orderId,
+          razorpay_payment_id: utrRef,
+          paymentMode: payMode
+        })
       });
       setPayModal(null);
       notify('Payment verified and GST receipt updated!');
@@ -654,6 +685,7 @@ export function DocumentsPage({ project, documents = [], api, onRefresh, notify 
             title: file.name,
             category,
             fileType: file.type.includes('pdf') ? 'PDF' : 'IMAGE',
+            mimeType: file.type || '',
             fileName: file.name,
             base64Data: reader.result
           })
@@ -679,7 +711,7 @@ export function DocumentsPage({ project, documents = [], api, onRefresh, notify 
               </select>
               <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
                 <Upload size={14} /> {uploading ? 'Uploading...' : 'Upload File'}
-                <input type="file" hidden onChange={handleUpload} />
+                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.txt,.dwg,.dxf" hidden onChange={handleUpload} />
               </label>
             </div>
           )
@@ -691,10 +723,31 @@ export function DocumentsPage({ project, documents = [], api, onRefresh, notify 
             <span className="badge badge-bronze">{d.category}</span>
             <h4 style={{ margin: '10px 0 4px', fontSize: 14.5 }}>{d.title}</h4>
             <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>v{d.version} · {d.fileType} · By {d.uploadedBy}</div>
-            {d.fileUrl?.startsWith('/uploads/') && (
-              <a href={`${API_BASE}${d.fileUrl}`} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }}>
-                Open / Download
-              </a>
+            {(d.fileUrl?.startsWith('/api/documents/') || d.fileUrl?.startsWith('/uploads/')) && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={async () => {
+                  try {
+                    const tok = localStorage.getItem('token');
+                    const url = d.fileUrl.startsWith('/api/') ? `${API_BASE}${d.fileUrl}` : `${API_BASE}/api/documents/${d.id}/download`;
+                    const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
+                    if (!r.ok) throw new Error('Access denied or file missing');
+                    const blob = await r.blob();
+                    const objUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = objUrl;
+                    a.download = d.title || 'document';
+                    a.click();
+                    URL.revokeObjectURL(objUrl);
+                  } catch (err) {
+                    notify(err.message, 'error');
+                  }
+                }}
+              >
+                Download Securely
+              </button>
             )}
           </div>
         ))}

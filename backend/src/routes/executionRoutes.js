@@ -1,15 +1,19 @@
 import express from 'express';
 import { z } from 'zod';
-import { auth, recordAudit, accessibleProject } from '../middleware/auth.js';
-import { prisma, EXECUTION_ROLES, STAFF_ROLES, makeDocNumber } from '../utils/roles.js';
+import { auth, requirePermission, recordAudit, accessibleProject } from '../middleware/auth.js';
+import { prisma, EXECUTION_ROLES, STAFF_ROLES, isCustomerRole, makeDocNumber } from '../utils/roles.js';
+import { checkUserPermission, buildProjectScopeWhere } from '../services/rbacService.js';
 
 const router = express.Router();
 
 // ── DESIGN APPROVALS QUEUE ────────────────────────────────────────────────────
 router.get('/design-approvals', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
+  const perm = !isCustomer ? await checkUserPermission(req.user, 'design_approvals', 'VIEW') : { allowed: true, scope: 'OWN' };
+  if (!perm.allowed) return res.status(403).json({ message: 'Access denied: missing permission design_approvals.view' });
+  const projWhere = isCustomer ? { customerId: req.user.id } : buildProjectScopeWhere(req.user, perm.scope);
   const designs = await prisma.designVersion.findMany({
-    where: isCustomer ? { project: { customerId: req.user.id } } : {},
+    where: { project: projWhere },
     include: {
       project: { select: { id: true, name: true, projectNumber: true, status: true, customer: { select: { id: true, name: true } } } }
     },
@@ -20,12 +24,15 @@ router.get('/design-approvals', auth(), async (req, res) => {
 
 // ── DAILY SITE PROGRESS REPORTS (DPR) ─────────────────────────────────────────
 router.get('/daily-reports', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
+  const perm = !isCustomer ? await checkUserPermission(req.user, 'tasks', 'VIEW') : { allowed: true, scope: 'OWN' };
+  if (!perm.allowed) return res.status(403).json({ message: 'Access denied: missing permission tasks.view' });
+  const projWhere = isCustomer ? { customerId: req.user.id } : buildProjectScopeWhere(req.user, perm.scope);
   const { projectId } = req.query;
   const reports = await prisma.siteDailyReport.findMany({
     where: {
       ...(projectId ? { projectId: String(projectId) } : {}),
-      ...(isCustomer ? { project: { customerId: req.user.id } } : {})
+      project: projWhere
     },
     include: {
       project: { select: { id: true, name: true, projectNumber: true, location: true } }
@@ -77,9 +84,12 @@ router.post('/daily-reports', auth(EXECUTION_ROLES), async (req, res) => {
 
 // ── QUALITY & SAFETY INSPECTIONS ──────────────────────────────────────────────
 router.get('/quality-checks', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
+  const perm = !isCustomer ? await checkUserPermission(req.user, 'tasks', 'VIEW') : { allowed: true, scope: 'OWN' };
+  if (!perm.allowed) return res.status(403).json({ message: 'Access denied: missing permission tasks.view' });
+  const projWhere = isCustomer ? { customerId: req.user.id } : buildProjectScopeWhere(req.user, perm.scope);
   const checks = await prisma.qualityInspection.findMany({
-    where: isCustomer ? { project: { customerId: req.user.id } } : {},
+    where: { project: projWhere },
     include: {
       project: { select: { id: true, name: true, projectNumber: true } }
     },
@@ -136,16 +146,19 @@ router.patch('/quality-checks/:id', auth(EXECUTION_ROLES), async (req, res) => {
 
 // ── PROJECT CHANGE ORDERS ─────────────────────────────────────────────────────
 router.get('/change-orders', auth(), async (req, res) => {
-  const isCustomer = req.user.role === 'CUSTOMER';
+  const isCustomer = isCustomerRole(req.user.role);
+  const perm = !isCustomer ? await checkUserPermission(req.user, 'projects', 'VIEW') : { allowed: true, scope: 'OWN' };
+  if (!perm.allowed) return res.status(403).json({ message: 'Access denied: missing permission projects.view' });
+  const projWhere = isCustomer ? { customerId: req.user.id } : buildProjectScopeWhere(req.user, perm.scope);
   const orders = await prisma.projectChangeOrder.findMany({
-    where: isCustomer ? { project: { customerId: req.user.id } } : {},
+    where: { project: projWhere },
     include: { project: { select: { id: true, name: true, projectNumber: true } } },
     orderBy: { createdAt: 'desc' }
   });
   res.json(orders);
 });
 
-router.post('/change-orders', auth(STAFF_ROLES), async (req, res) => {
+router.post('/change-orders', auth(), requirePermission('projects', 'EDIT'), async (req, res) => {
   const schema = z.object({
     projectId: z.string().min(1),
     title: z.string().min(3),

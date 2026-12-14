@@ -45,17 +45,17 @@ export function AuthLandingPage({ onOpenPortal, onBackHome, onForgot }) {
             />
             <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(17,17,17,0.22) 0%, rgba(17,17,17,0.84) 55%, rgba(17,17,17,0.97) 100%)' }} />
             <div style={{ position: 'relative', zIndex: 2, padding: 32, color: '#FFFFFF' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 99, background: 'rgba(243, 107, 50, 0.2)', border: '1px solid rgba(255, 157, 37, 0.45)', color: '#FFD23F', fontSize: 11.5, fontWeight: 700, marginBottom: 14 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 99, background: 'rgba(141, 137, 240, 0.22)', border: '1px solid rgba(245, 134, 158, 0.45)', color: '#E9E8F8', fontSize: 11.5, fontWeight: 700, marginBottom: 14 }}>
                 <Home size={13} /> CLIENT CONCIERGE
               </div>
               <h2 className="serif-title" style={{ fontSize: 30, marginBottom: 8 }}>Customer Portal</h2>
-              <p style={{ fontSize: 14, color: '#E2DFD7', marginBottom: 18, lineHeight: 1.55 }}>
+              <p style={{ fontSize: 14, color: '#E9E8F8', marginBottom: 18, lineHeight: 1.55 }}>
                 Explore your designs, review quotations, approve proposals and track your interior project.
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 22, fontSize: 12.5, color: '#F7F5F0' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 22, fontSize: 12.5, color: '#E9E8F8' }}>
                 {['My Properties', 'Design Approvals', 'Quotations', 'Project Tracking', 'Payments and Documents'].map((f) => (
                   <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <CheckCircle2 size={13} color="#FF9D25" /> {f}
+                    <CheckCircle2 size={13} color="#F5869E" /> {f}
                   </div>
                 ))}
               </div>
@@ -88,23 +88,23 @@ export function AuthLandingPage({ onOpenPortal, onBackHome, onForgot }) {
             />
             <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(17,17,17,0.35) 0%, rgba(17,17,17,0.9) 52%, rgba(11,11,11,0.98) 100%)' }} />
             <div style={{ position: 'relative', zIndex: 2, padding: 32, color: '#FFFFFF' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 99, background: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 210, 63, 0.35)', color: '#FFD23F', fontSize: 11.5, fontWeight: 700, marginBottom: 14 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 99, background: 'rgba(141, 137, 240, 0.16)', border: '1px solid rgba(141, 137, 240, 0.45)', color: '#E9E8F8', fontSize: 11.5, fontWeight: 700, marginBottom: 14 }}>
                 <Shield size={13} /> ENTERPRISE ERP
               </div>
               <h2 className="serif-title" style={{ fontSize: 30, marginBottom: 8 }}>Admin / Studio Console</h2>
-              <p style={{ fontSize: 14, color: '#D4D0C8', marginBottom: 18, lineHeight: 1.55 }}>
+              <p style={{ fontSize: 14, color: '#E9E8F8', marginBottom: 18, lineHeight: 1.55 }}>
                 Manage customers, CRM, projects, quotations, procurement, workforce and business operations.
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 22, fontSize: 12.5, color: '#E8E5DE' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 22, fontSize: 12.5, color: '#E9E8F8' }}>
                 {['CRM and Leads', 'Customer Management', 'Design Management', 'Quotations and Work Orders', 'Vendors and Suppliers', 'Labour and Execution', 'Finance and Reports'].map((f) => (
                   <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <CheckCircle2 size={13} color="#FFD23F" /> {f}
+                    <CheckCircle2 size={13} color="#8D89F0" /> {f}
                   </div>
                 ))}
               </div>
               <button
                 className="btn"
-                style={{ width: '100%', height: 46, justifyContent: 'center', fontSize: 14.5, background: '#1B1A18', color: '#FFD23F', border: '1px solid rgba(255, 157, 37, 0.55)' }}
+                style={{ width: '100%', height: 46, justifyContent: 'center', fontSize: 14.5, background: '#22203A', color: '#E9E8F8', border: '1px solid rgba(141, 137, 240, 0.55)' }}
                 onClick={() => onOpenPortal('admin')}
               >
                 <Building2 size={16} /> Admin Login <ArrowRight size={15} />
@@ -145,7 +145,7 @@ export function AuthLandingPage({ onOpenPortal, onBackHome, onForgot }) {
             <div className="col-4">
               <div style={{ padding: 16, border: '1px solid var(--border)', borderRadius: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13.5, marginBottom: 8 }}>
-                  <HelpCircle size={15} color="#F36B32" /> Need Help Signing In?
+                  <HelpCircle size={15} color="#8D89F0" /> Need Help Signing In?
                 </div>
                 <ul style={{ fontSize: 12.5, color: 'var(--text-muted)', paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <li>Use <strong>Forgot Password</strong> to generate a secure reset token via your registered email.</li>
@@ -161,7 +161,7 @@ export function AuthLandingPage({ onOpenPortal, onBackHome, onForgot }) {
           </div>
 
           {import.meta.env.DEV && (
-            <div style={{ marginTop: 18, padding: 14, background: '#FDF4E6', border: '1px dashed #F36B32', borderRadius: 10, fontSize: 12 }}>
+            <div style={{ marginTop: 18, padding: 14, background: '#E9E8F8', border: '1px dashed #8D89F0', borderRadius: 10, fontSize: 12 }}>
               <strong>Development-Only Seeded Workspace Reference:</strong> Customer: <code>customer@example.com</code> · Admin: <code>admin@example.com</code> · Password: <code>Password123!</code> (automatically hidden in production builds).
             </div>
           )}
@@ -395,14 +395,14 @@ export function AdminLoginPage({
                   'Finance & Analytics'
                 ].map((cap) => (
                   <div key={cap} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <CheckCircle2 size={13} color="#FF9D25" /> {cap}
+                    <CheckCircle2 size={13} color="#F5869E" /> {cap}
                   </div>
                 ))}
               </div>
             </div>
 
-            <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: 12, color: '#9A9890', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Shield size={14} color="#FFD23F" /> Authorized Personnel & Studio Executives Only · Server-Side RBAC Active
+            <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: 12, color: '#B5B2DC', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Shield size={14} color="#8D89F0" /> Authorized Personnel & Studio Executives Only · Server-Side RBAC Active
             </div>
           </div>
 
@@ -421,10 +421,10 @@ export function AdminLoginPage({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-              <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', color: '#FFD23F', textTransform: 'uppercase' }}>
+              <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.1em', color: '#8D89F0', textTransform: 'uppercase' }}>
                 INTERNAL ERP ACCESS
               </span>
-              <Lock size={15} color="#FF9D25" />
+              <Lock size={15} color="#F5869E" />
             </div>
 
             <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: 22, fontWeight: 700, marginBottom: 6 }}>
@@ -482,7 +482,7 @@ export function AdminLoginPage({
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: '#C8C4BC' }}>
                   <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} /> Remember this device
                 </label>
-                <button type="button" onClick={onForgot} style={{ background: 'none', border: 'none', color: '#FF9D25', fontWeight: 600, cursor: 'pointer' }}>
+                <button type="button" onClick={onForgot} style={{ background: 'none', border: 'none', color: '#F5869E', fontWeight: 600, cursor: 'pointer' }}>
                   Forgot password?
                 </button>
               </div>

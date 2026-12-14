@@ -1,12 +1,12 @@
 import express from 'express';
 import { z } from 'zod';
-import { auth, recordAudit } from '../middleware/auth.js';
+import { auth, requirePermission, recordAudit } from '../middleware/auth.js';
 import { prisma, PROCUREMENT_ROLES, STAFF_ROLES, EXECUTION_ROLES, makeDocNumber } from '../utils/roles.js';
 
 const router = express.Router();
 
 // Strictly internal procurement / staff routes — customers blocked with 403
-router.get('/purchase-requests', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/purchase-requests', auth(), requirePermission('procurement', 'VIEW'), async (_req, res) => {
   const prs = await prisma.purchaseRequest.findMany({
     include: {
       project: { select: { id: true, name: true, projectNumber: true } },
@@ -17,7 +17,7 @@ router.get('/purchase-requests', auth(STAFF_ROLES), async (_req, res) => {
   res.json(prs);
 });
 
-router.post('/purchase-requests', auth(STAFF_ROLES), async (req, res) => {
+router.post('/purchase-requests', auth(), requirePermission('procurement', 'CREATE'), async (req, res) => {
   const schema = z.object({
     projectId: z.string().optional(),
     supplierId: z.string().optional(),
@@ -113,7 +113,7 @@ router.post('/purchase-requests/:id/convert-po', auth(PROCUREMENT_ROLES), async 
 });
 
 // ── GOODS RECEIPT NOTES (GRN) ─────────────────────────────────────────────────
-router.get('/grn', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/grn', auth(), requirePermission('inventory', 'VIEW'), async (_req, res) => {
   const grns = await prisma.goodsReceiptNote.findMany({
     include: {
       purchaseOrder: {
@@ -198,7 +198,7 @@ router.post('/grn', auth(PROCUREMENT_ROLES.concat(['SITE_SUPERVISOR'])), async (
 });
 
 // ── INVENTORY TRANSACTIONS & SITE MATERIAL ISSUE ──────────────────────────────
-router.get('/transactions', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/transactions', auth(), requirePermission('inventory', 'VIEW'), async (_req, res) => {
   const txs = await prisma.inventoryTransaction.findMany({
     include: { material: { select: { id: true, sku: true, name: true, unit: true, category: true } } },
     orderBy: { createdAt: 'desc' },
@@ -207,7 +207,7 @@ router.get('/transactions', auth(STAFF_ROLES), async (_req, res) => {
   res.json(txs);
 });
 
-router.get('/issues', auth(STAFF_ROLES), async (_req, res) => {
+router.get('/issues', auth(), requirePermission('inventory', 'VIEW'), async (_req, res) => {
   const issues = await prisma.materialIssue.findMany({
     include: {
       project: { select: { id: true, name: true, projectNumber: true } },

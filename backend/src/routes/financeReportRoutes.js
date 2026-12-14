@@ -10,13 +10,16 @@ const router = express.Router();
 // ── UNIFIED FINANCE SUMMARY (CUSTOMERS, VENDORS, SUPPLIERS, LABOUR, EXPENSES) ─
 router.get('/finance/summary', auth(), requirePermission('finance', 'VIEW'), async (req, res) => {
   const projScope = buildProjectScopeWhere(req.user, req.authScope);
-  const [invoices, vendorPayments, labourPayments, expenses, purchaseOrders, projects] = await Promise.all([
-    prisma.invoice.findMany({ include: { project: { select: { id: true, name: true, projectNumber: true, customer: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' } }),
-    prisma.vendorPayment.findMany({ include: { vendor: { select: { id: true, name: true, partnerType: true } }, project: { select: { id: true, name: true, projectNumber: true } } }, orderBy: { createdAt: 'desc' } }),
-    prisma.labourPayment.findMany({ include: { worker: { select: { id: true, workerCode: true, name: true, skillType: true } } }, orderBy: { createdAt: 'desc' } }),
-    prisma.expense.findMany({ include: { project: { select: { id: true, name: true, projectNumber: true } } }, orderBy: { createdAt: 'desc' } }),
-    prisma.purchaseOrder.findMany({ select: { id: true, projectId: true, totalAmount: true, status: true } }),
-    prisma.project.findMany({ select: { id: true, name: true, projectNumber: true, budget: true, status: true, progressPct: true } })
+  const projects = await prisma.project.findMany({ where: projScope, select: { id: true, name: true, projectNumber: true, budget: true, status: true, progressPct: true } });
+  const scopedIds = projects.map((p) => p.id);
+  const isScoped = Object.keys(projScope || {}).length > 0;
+  const projectFilter = isScoped ? { projectId: { in: scopedIds } } : {};
+  const [invoices, vendorPayments, labourPayments, expenses, purchaseOrders] = await Promise.all([
+    prisma.invoice.findMany({ where: projectFilter, include: { project: { select: { id: true, name: true, projectNumber: true, customer: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' } }),
+    prisma.vendorPayment.findMany({ where: projectFilter, include: { vendor: { select: { id: true, name: true, partnerType: true } }, project: { select: { id: true, name: true, projectNumber: true } } }, orderBy: { createdAt: 'desc' } }),
+    prisma.labourPayment.findMany({ where: projectFilter, include: { worker: { select: { id: true, workerCode: true, name: true, skillType: true } } }, orderBy: { createdAt: 'desc' } }),
+    prisma.expense.findMany({ where: projectFilter, include: { project: { select: { id: true, name: true, projectNumber: true } } }, orderBy: { createdAt: 'desc' } }),
+    prisma.purchaseOrder.findMany({ where: projectFilter, select: { id: true, projectId: true, totalAmount: true, status: true } })
   ]);
 
   const customerReceived = invoices.filter((i) => i.status === 'PAID').reduce((s, i) => s + i.totalAmount, 0);
@@ -207,7 +210,7 @@ router.post('/employees', auth(['SUPER_ADMIN', 'ADMIN']), async (req, res) => {
     employeeCode: z.string().optional(),
     joinDate: z.string().optional(),
     city: z.string().default('Bengaluru'),
-    password: z.string().min(8).default('Password123!')
+    password: z.string().min(8)
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: 'Invalid employee details' });

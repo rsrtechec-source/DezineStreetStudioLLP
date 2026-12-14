@@ -26,3 +26,6 @@ backend/uploads/*
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+backend/private_uploads/*
+!backend/private_uploads/.gitkeep

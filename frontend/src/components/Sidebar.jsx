@@ -209,7 +209,15 @@ export default function Sidebar({
   };
 
   return (
-    <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
+    <>
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileOpen && setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}>
       <div className="sidebar-header">
         <div className="brand-badge" onClick={() => handleSelect('Overview')}>
           <DezineLogo size={34} dark compact={collapsed} />
@@ -219,6 +227,7 @@ export default function Sidebar({
         </div>
 
         <button
+          type="button"
           className="btn-icon"
           style={{ width: 28, height: 28, border: 'none', background: 'rgba(255,255,255,0.08)', color: '#E8E5DE' }}
           onClick={() => (mobileOpen ? setMobileOpen(false) : setCollapsed(!collapsed))}
@@ -238,6 +247,8 @@ export default function Sidebar({
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  data-testid={`nav-${item.id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                   className={`nav-item ${isActive ? 'active' : ''}`}
                   onClick={() => handleSelect(item.id)}
                   title={collapsed ? item.label : undefined}
@@ -264,14 +275,18 @@ export default function Sidebar({
           </div>
         )}
         <button
+          type="button"
+          data-testid="sidebar-signout-btn"
           className="btn-icon"
-          style={{ width: 30, height: 30, border: 'none', background: 'transparent', color: '#B8A995' }}
-          onClick={onLogout}
+          style={{ width: 30, height: 30, border: 'none', background: 'transparent', color: '#B8A995', flexShrink: 0 }}
+          onClick={() => onLogout && onLogout()}
           title="Sign out"
+          aria-label="Sign out"
         >
           <LogOut size={16} />
         </button>
       </div>
     </aside>
+    </>
   );
 }

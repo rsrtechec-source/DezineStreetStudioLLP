@@ -555,7 +555,7 @@ router.post('/leads/:id/activities', auth(), requirePermission('followups', 'CRE
   res.status(201).json(activity);
 });
 
-router.patch('/activities/:activityId', auth(STAFF_ROLES), async (req, res) => {
+router.patch('/activities/:activityId', auth(), requirePermission('followups', 'EDIT'), async (req, res) => {
   const schema = z.object({
     status: z.enum(['PENDING', 'COMPLETED', 'CANCELLED']),
     outcome: z.string().optional(),
@@ -663,7 +663,7 @@ router.post('/site-visits', auth(CRM_ROLES.concat(['SITE_SUPERVISOR'])), async (
   res.status(201).json(visit);
 });
 
-router.patch('/site-visits/:id', auth(STAFF_ROLES), async (req, res) => {
+router.patch('/site-visits/:id', auth(), requirePermission('site_visits', 'EDIT'), async (req, res) => {
   const schema = z.object({
     status: z.enum(['SCHEDULED', 'COMPLETED', 'CANCELLED', 'RESCHEDULED']).optional(),
     scheduledAt: z.string().optional(),

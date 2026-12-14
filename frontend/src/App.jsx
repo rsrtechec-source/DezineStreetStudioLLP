@@ -200,10 +200,17 @@ export default function App() {
   };
 
   function handleLogout() {
-    const wasAdmin = user?.role && user.role !== 'CUSTOMER';
+    const wasAdmin = user?.role && user.role !== 'CUSTOMER' && user.role !== 'CLIENT';
+    if (token) {
+      fetch(API + '/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token }
+      }).catch(() => {});
+    }
     localStorage.clear();
     setToken('');
     setUser(null);
+    setPermissions(null);
     setSelectedProject(null);
     setActiveProjectFull(null);
     setShowPublicSite(true);
@@ -264,7 +271,7 @@ export default function App() {
     );
   }
 
-  const isCustomer = user?.role === 'CUSTOMER';
+  const isCustomer = user?.role === 'CUSTOMER' || user?.role === 'CLIENT';
   const currentFull = activeProjectFull || selectedProject;
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -549,7 +556,7 @@ export default function App() {
           )}
 
           {activeNav === 'Analytics' && !isCustomer && (
-            <AnalyticsPage data={data} />
+            <AnalyticsPage data={data} api={api} />
           )}
 
           {activeNav === 'Reports' && !isCustomer && (
@@ -585,7 +592,7 @@ export default function App() {
             position: 'fixed',
             bottom: 24,
             right: 24,
-            zIndex: 80,
+            zIndex: 70,
             borderRadius: 999,
             height: 46,
             padding: '0 18px',

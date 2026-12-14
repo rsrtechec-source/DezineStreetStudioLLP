@@ -10,15 +10,22 @@ import {
 
 const prisma = new PrismaClient();
 
-export const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  (() => {
-    const generated = crypto.randomBytes(32).toString('hex');
-    console.warn('[auth] JWT_SECRET not set in env; using ephemeral runtime secret.');
-    return generated;
-  })();
+export const JWT_SECRET = (() => {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 24) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[FATAL] JWT_SECRET environment variable (minimum 24 characters) must be configured in production.');
+  }
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  console.warn('[auth] Development mode: JWT_SECRET not set; using ephemeral dev secret.');
+  return generated;
+})();
 
-export function issueAuthToken(user) {
+export function issueAuthToken(user, rememberMe = false) {
   return jwt.sign(
     {
       sub: user.id,
@@ -27,7 +34,7 @@ export function issueAuthToken(user) {
       tv: user.tokenVersion || 1
     },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: rememberMe ? '7d' : '24h' }
   );
 }
 
